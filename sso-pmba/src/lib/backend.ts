@@ -8,6 +8,7 @@ import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
 import { addDias, hojeISO, soDigitos, uid } from "./format";
 import { lerArquivo } from "./imagem";
 import { feriasFim, statusEfetivo, statusFerias } from "./status";
+import { NOME_PERFIL, UNICOS, pode, podeGerir, type PerfilEquipe } from "./permissoes";
 
 export interface Backend {
   modo: "supabase" | "demo";
@@ -263,6 +264,14 @@ class DemoBackend implements Backend {
     this.db = salvo ? (JSON.parse(salvo) as DemoDB) : criarDemo();
     // demonstrações gravadas antes dos perfis/Modo TV
     this.db.usuarios ??= usuariosDemo(this.db.opm.id);
+    // demonstrações gravadas antes dos perfis de Comando: inclui Comandante e Subcomandante uma única vez
+    const db = this.db as DemoDB & { perfisComando?: boolean };
+    if (!db.perfisComando) {
+      for (const u of usuariosDemo(db.opm.id)) {
+        if (!db.usuarios.some((x) => x.id === u.id || (x.perfil === u.perfil && u.perfil !== "auxiliar"))) db.usuarios.push(u);
+      }
+      db.perfisComando = true;
+    }
     this.db.convites ??= [];
     this.db.opm.tv_token ??= "demo-tv";
     this.db.opm.tv_ativo ??= true;
@@ -360,7 +369,7 @@ class DemoBackend implements Backend {
   async excluir(t: TableName, id: string) {
     const pf = this.perfilAtual();
     const soAdmin = t === "postos_graduacoes" || t === "setores" || t === "documentos_emitidos";
-    if (soAdmin ? pf !== "admin" : pf !== "admin" && pf !== "chefe") throw new Error("Seu perfil não permite excluir este registro.");
+    if (soAdmin ? pf !== "admin" : !pode(pf, "excluir")) throw new Error("Seu perfil não permite excluir este registro.");
     if (t === "tipos_afastamento" && this.db.afastamentos.some((a) => a.tipo_id === id)) {
       throw new Error("Registro em uso por outros dados; não pode ser excluído.");
     }
@@ -511,25 +520,39 @@ class DemoBackend implements Backend {
   }
 
   // ---- usuários e acessos (mesmas regras do banco) ----
-  private exigirAdmin() {
+  private eu() {
     const u = this.db.usuarios.find((x) => x.id === sessionStorage.getItem("sso-demo-sessao"));
-    if (!u || u.perfil !== "admin" || !u.ativo) throw new Error("Apenas o Administrador gerencia usuários.");
+    if (!u || !u.ativo) throw new Error("Sessão inválida.");
     return u;
+  }
+  private exigirGerir(alvo: Perfil) {
+    const u = this.eu();
+    if (!podeGerir(u.perfil, alvo)) throw new Error(`Seu perfil não pode gerenciar o perfil ${NOME_PERFIL[alvo]}.`);
+    return u;
+  }
+  private exigirVaga(perfil: Perfil, semEmail?: string | null, semId?: string) {
+    if (!UNICOS.includes(perfil as PerfilEquipe)) return;
+    const ocupado = this.db.usuarios.some((x) => x.perfil === perfil && x.id !== semId)
+      || this.db.convites.some((x) => x.perfil === perfil && x.email !== semEmail);
+    if (ocupado) throw new Error(`Esta unidade já tem um ${NOME_PERFIL[perfil]} (ou convite pendente). Remova o atual antes de designar outro.`);
   }
   async listarUsuarios() {
     return structuredClone({ usuarios: this.db.usuarios, convites: this.db.convites });
   }
   async convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) {
-    this.exigirAdmin();
+    this.exigirGerir(c.perfil);
     const email = c.email.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error("E-mail inválido.");
     if (this.db.convites.some((x) => x.email === email)) throw new Error("Já existe convite para este e-mail.");
     if (this.db.usuarios.some((x) => x.email === email)) throw new Error("Este e-mail já tem acesso.");
+    this.exigirVaga(c.perfil);
     this.db.convites.push({ id: uid(), opm_id: this.db.opm.id, email, nome: c.nome || null, perfil: c.perfil, created_at: new Date().toISOString() });
     this.gravar();
   }
   async removerConvite(id: string) {
-    this.exigirAdmin();
+    const c = this.db.convites.find((x) => x.id === id);
+    if (!c) return;
+    this.exigirGerir(c.perfil);
     this.db.convites = this.db.convites.filter((x) => x.id !== id);
     this.gravar();
   }
@@ -541,13 +564,19 @@ class DemoBackend implements Backend {
     }
   }
   async alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>) {
-    this.exigirAdmin();
+    const alvo = this.db.usuarios.find((x) => x.id === id);
+    if (!alvo) throw new Error("Usuário não encontrado.");
+    const eu = this.exigirGerir(alvo.perfil);
+    if (eu.id === id) throw new Error("Você não pode alterar o próprio acesso.");
+    if (patch.perfil && patch.perfil !== alvo.perfil) { this.exigirGerir(patch.perfil); this.exigirVaga(patch.perfil, alvo.email, id); }
     this.garantirAdmin(id, patch);
-    Object.assign(this.db.usuarios.find((x) => x.id === id)!, patch);
+    Object.assign(alvo, patch);
     this.gravar();
   }
   async removerUsuario(id: string) {
-    const eu = this.exigirAdmin();
+    const alvo = this.db.usuarios.find((x) => x.id === id);
+    if (!alvo) return;
+    const eu = this.exigirGerir(alvo.perfil);
     if (eu.id === id) throw new Error("Você não pode remover o próprio acesso.");
     this.garantirAdmin(id);
     this.db.usuarios = this.db.usuarios.filter((x) => x.id !== id);

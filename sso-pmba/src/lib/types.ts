@@ -1,5 +1,5 @@
 /** admin = Administrador • chefe = Chefe do Setor • auxiliar = Auxiliar • pm = policial (portal) */
-export type Perfil = "admin" | "chefe" | "auxiliar" | "pm";
+export type Perfil = "admin" | "comandante" | "subcomandante" | "chefe" | "auxiliar" | "pm";
 
 export interface Opm {
   id: string;
@@ -218,7 +218,7 @@ export interface Convite {
   opm_id?: string;
   email: string;
   nome: string | null;
-  perfil: Exclude<Perfil, "pm">;
+  perfil: Exclude<Perfil, "pm" | "admin">;
   created_at?: string;
 }
 

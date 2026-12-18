@@ -19,10 +19,10 @@ function carregarImg(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Recorta ao centro na proporção 3x4 e reduz para 300x400 (JPEG ~30 KB). */
+/** Recorta ao centro na proporção 3x4 e reduz para 450x600 (JPEG ~50 KB): nítida no pecúlio e na TV. */
 export async function foto3x4(file: File): Promise<Blob> {
   const img = await carregarImg(await lerArquivo(file));
-  const W = 300, H = 400, alvo = 3 / 4;
+  const W = 450, H = 600, alvo = 3 / 4;
   let sw = img.width, sh = img.height;
   if (sw / sh > alvo) sw = sh * alvo; else sh = sw / alvo;
   const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
@@ -87,4 +87,24 @@ export function baixar(blob: Blob, nome: string) {
   a.href = url; a.download = nome;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Foto 3x4 para o Painel TV: 360x480 JPEG (~25 KB), fundo branco, pronta para aniversariantes e PM Padrão. */
+export async function fotoParaPainel(src: string | null | undefined): Promise<string | null> {
+  if (!src) return null;
+  try {
+    const img = await carregarImg(src);
+    const W = 360, H = 480, alvo = 3 / 4;
+    let sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    const iw = sw, ih = sh;
+    if (sw / sh > alvo) sw = sh * alvo; else sh = sw / alvo;
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, W, H);
+    return c.toDataURL("image/jpeg", 0.82);
+  } catch {
+    return null;
+  }
 }

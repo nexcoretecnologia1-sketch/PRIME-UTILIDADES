@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, LogIn, ShieldCheck, Smartphone, UserCog, UserRound, UsersRound } from "lucide-react";
+import { Building2, LogIn, Shield, ShieldCheck, ShieldHalf, Smartphone, UserCog, UserRound, UsersRound } from "lucide-react";
 import { PERFIS } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
@@ -51,7 +51,7 @@ export default function Login() {
   const entrarDemo = async (email: string) => {
     try { await backend.entrar(email, ""); await recarregarSessao(); } catch (err) { toast((err as Error).message, "erro"); }
   };
-  const ICONES = { admin: UserCog, chefe: UsersRound, auxiliar: UserRound } as const;
+  const ICONES = { admin: UserCog, comandante: Shield, subcomandante: ShieldHalf, chefe: UsersRound, auxiliar: UserRound } as const;
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">

@@ -190,6 +190,8 @@ export function criarDemo(): DemoDB {
 export function usuariosDemo(opmId: string): Usuario[] {
   return [
     { id: "demo-admin", opm_id: opmId, nome: "ADMINISTRADOR (DEMO)", email: "admin@demo", perfil: "admin", ativo: true },
+    { id: "demo-cmt", opm_id: opmId, nome: "COMANDANTE (DEMO)", email: "comandante@demo", perfil: "comandante", ativo: true },
+    { id: "demo-scmt", opm_id: opmId, nome: "SUBCOMANDANTE (DEMO)", email: "subcomandante@demo", perfil: "subcomandante", ativo: true },
     { id: "demo-chefe", opm_id: opmId, nome: "CHEFE DA P1 (DEMO)", email: "chefe@demo", perfil: "chefe", ativo: true },
     { id: "demo-aux", opm_id: opmId, nome: "AUXILIAR DA P1 (DEMO)", email: "auxiliar@demo", perfil: "auxiliar", ativo: true },
   ];

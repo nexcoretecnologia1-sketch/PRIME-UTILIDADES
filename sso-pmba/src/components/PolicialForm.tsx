@@ -116,7 +116,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
         }} />
         <div className="text-sm">
           <p className="font-semibold text-storm-dark">Foto 3x4</p>
-          <p className="text-xs text-caqui-claro">Recorte e compressão automáticos (300×400).</p>
+          <p className="text-xs text-caqui-claro">Recorte 3x4 e compressão automáticos (450×600), no formato usado no pecúlio e no Painel TV.</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {ordem ? <Selo cor="bg-storm-dark text-white ring-storm-dark">Nº {ordem} na ordem hierárquica</Selo> : null}
             {p.data_admissao && <Selo cor="bg-caqui-100 text-storm-dark ring-caqui-200">Tempo de serviço: {tempoServicoCurto(p.data_admissao)}</Selo>}

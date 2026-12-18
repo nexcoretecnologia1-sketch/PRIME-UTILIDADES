@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Columns3, ImageIcon } from "lucide-react";
+import { Columns3, ImageIcon, MonitorPlay } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Policial } from "@/lib/types";
 import { fmtCPF, fmtData, tempoServicoCurto } from "@/lib/format";
-import { imagemParaDoc } from "@/lib/imagem";
+import { baixar, fotoParaPainel, imagemParaDoc } from "@/lib/imagem";
+import { ehCivil } from "@/lib/status";
 import { Botao, Modal, cx } from "./ui";
 import { Exportar } from "./Exportar";
 
@@ -61,6 +62,33 @@ export function ExportPeculio({ lista, aberto, aoFechar, subtitulo }: { lista: P
     });
   };
 
+  const [gerandoTv, setGerandoTv] = useState(false);
+  /** Arquivo para o Painel Digital (TV): efetivo, aniversários e fotos 3x4, sem CPF nem dados sensíveis. */
+  const gerarPainelTv = async () => {
+    setGerandoTv(true);
+    try {
+      const pessoas = await Promise.all(lista.map(async (p) => {
+        const civil = ehCivil(p, app.mp);
+        const nasc = p.data_nascimento ? `${p.data_nascimento.slice(8, 10)}/${p.data_nascimento.slice(5, 7)}` : "";
+        return {
+          grad: civil ? "" : app.mp.get(p.posto_id ?? "")?.sigla ?? "",
+          nome: p.nome_completo, guerra: p.nome_guerra ?? "", mat: p.matricula, civil,
+          cargo: civil ? p.cargo_funcao ?? "" : "", nasc, setor: app.setoresMap.get(p.setor_id ?? "")?.nome ?? "",
+          foto: await fotoParaPainel(app.fotoUrl(p)),
+        };
+      }));
+      const arq = { formato: "gpe-peculio-painel", versao: 1, gerado_em: new Date().toISOString(),
+        unidade: app.opm?.sigla || app.opm?.nome_oficial || "", pessoas };
+      const data = new Date().toISOString().slice(0, 10);
+      baixar(new Blob([JSON.stringify(arq)], { type: "application/json" }), `peculio-painel-tv-${data}.json`);
+      const semFoto = pessoas.filter((x) => !x.foto).length;
+      app.toast(`Arquivo gerado: ${pessoas.length} pessoa(s)${semFoto ? `, ${semFoto} sem foto` : ", todas com foto"}. No Painel TV use "Importar do GPE".`);
+    } catch (e) {
+      app.toast((e as Error).message, "erro");
+    }
+    setGerandoTv(false);
+  };
+
   const grupos = [...new Set(COLUNAS_PECULIO.map((c) => c.grupo))];
   return (
     <Modal aberto={aberto} aoFechar={aoFechar} titulo="Exportar Pecúlio personalizado" largura="max-w-3xl"
@@ -93,6 +121,12 @@ export function ExportPeculio({ lista, aberto, aoFechar, subtitulo }: { lista: P
         <input type="checkbox" className="accent-caqui" checked={foto} onChange={(e) => setFoto(e.target.checked)} />
         <ImageIcon className="size-4" /> Incluir foto 3x4 (PDF e Word)
       </label>
+      <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-caqui-200 bg-fundo p-3">
+        <MonitorPlay className="size-5 shrink-0 text-caqui" />
+        <p className="min-w-0 flex-1 text-xs text-storm"><strong className="text-storm-dark">Arquivo para o Painel TV</strong> — efetivo, aniversários e fotos 3x4 ({lista.length} pessoa(s)),
+          para importar no Painel Digital em <em>Aniversariantes</em> ou <em>Efetivo da unidade</em> › "Importar do GPE". Não leva CPF, RG, endereço nem telefone.</p>
+        <Botao variante="secundario" className="!py-1.5 !text-xs" carregando={gerandoTv} onClick={gerarPainelTv}>Gerar arquivo (.json)</Botao>
+      </div>
       <p className="mt-3 flex items-center gap-2 text-xs text-caqui-claro"><Columns3 className="size-4" /> {sel.length} coluna(s) • {lista.length} registro(s) • com mais de ~11 unidades de largura o documento sai em paisagem.</p>
     </Modal>
   );

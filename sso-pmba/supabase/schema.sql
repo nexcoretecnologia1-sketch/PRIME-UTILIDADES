@@ -62,7 +62,7 @@ alter table public.usuarios add column if not exists email text;
 alter table public.usuarios add column if not exists ativo boolean not null default true;
 alter table public.usuarios drop constraint if exists usuarios_perfil_check;
 update public.usuarios set perfil = 'chefe' where perfil = 'gestor';
-alter table public.usuarios add constraint usuarios_perfil_check check (perfil in ('admin','chefe','auxiliar','pm'));
+alter table public.usuarios add constraint usuarios_perfil_check check (perfil in ('admin','comandante','subcomandante','chefe','auxiliar','pm'));
 alter table public.usuarios alter column perfil set default 'auxiliar';
 update public.usuarios u set email = lower(a.email) from auth.users a where a.id = u.id and u.email is null;
 
@@ -73,7 +73,7 @@ create table if not exists public.usuarios_convites (
   opm_id     uuid not null references public.opm(id) on delete cascade,
   email      text not null unique check (email = lower(btrim(email)) and email like '%_@_%'),
   nome       text,
-  perfil     text not null check (perfil in ('admin','chefe','auxiliar')),
+  perfil     text not null check (perfil in ('comandante','subcomandante','chefe','auxiliar')),
   criado_por uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -916,3 +916,105 @@ update public.opm set rodape_texto = 'Documento gerado eletronicamente pelo GPE.
 insert into public.postos_graduacoes (opm_id, sigla, descricao, peso, civil)
 select id, 'FUNC CIVIL', 'Funcionário Civil', 900, true from public.opm
 on conflict (opm_id, sigla) do update set civil = true;
+
+-- =====================================================================
+-- HIERARQUIA DE USUÁRIOS (GPE)
+--   admin         = Administrador (único): cria e remove qualquer usuário; configurações da OPM
+--   comandante    = Comandante (único): prerrogativas do Chefe do Setor + cria/remove o Chefe do Setor
+--   subcomandante = Subcomandante (único): prerrogativas do Chefe do Setor
+--   chefe         = Chefe do Setor (único): opera e exclui registros; cria/remove Auxiliares
+--   auxiliar      = Auxiliar: opera o dia a dia, sem excluir
+-- Comandante e Subcomandante também criam/removem Auxiliares (prerrogativa do Chefe do Setor).
+-- Ninguém se cadastra sozinho numa unidade existente: o acesso nasce de um convite.
+-- =====================================================================
+alter table public.usuarios drop constraint if exists usuarios_perfil_check;
+alter table public.usuarios add constraint usuarios_perfil_check
+  check (perfil in ('admin','comandante','subcomandante','chefe','auxiliar','pm'));
+
+alter table public.usuarios_convites drop constraint if exists usuarios_convites_perfil_check;
+alter table public.usuarios_convites add constraint usuarios_convites_perfil_check
+  check (perfil in ('comandante','subcomandante','chefe','auxiliar'));
+
+-- Perfil do usuário logado (ativo)
+create or replace function public.perfil_atual() returns text
+language sql stable security definer set search_path = public, extensions as $$
+  select perfil from public.usuarios where id = auth.uid() and ativo
+$$;
+
+-- Quem gerencia quem
+create or replace function public.pode_gerir_perfil(p_alvo text) returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select case public.perfil_atual()
+    when 'admin'         then p_alvo in ('admin','comandante','subcomandante','chefe','auxiliar')
+    when 'comandante'    then p_alvo in ('chefe','auxiliar')
+    when 'subcomandante' then p_alvo = 'auxiliar'
+    when 'chefe'         then p_alvo = 'auxiliar'
+    else false end
+$$;
+
+-- Operadores do RH e quem pode excluir registros
+create or replace function public.is_gestor() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo
+                and perfil in ('admin','comandante','subcomandante','chefe','auxiliar'))
+$$;
+create or replace function public.pode_excluir() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo
+                and perfil in ('admin','comandante','subcomandante','chefe'))
+$$;
+
+-- Um único Administrador, Comandante, Subcomandante e Chefe do Setor por unidade
+create unique index if not exists usuarios_perfil_unico
+  on public.usuarios (opm_id, perfil) where perfil in ('admin','comandante','subcomandante','chefe');
+create unique index if not exists convites_perfil_unico
+  on public.usuarios_convites (opm_id, perfil) where perfil in ('comandante','subcomandante','chefe');
+
+create or replace function public.t_perfil_unico() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_nome text;
+begin
+  if new.perfil not in ('admin','comandante','subcomandante','chefe') then return new; end if;
+  v_nome := case new.perfil when 'admin' then 'Administrador' when 'comandante' then 'Comandante'
+                            when 'subcomandante' then 'Subcomandante' else 'Chefe do Setor' end;
+  if tg_table_name = 'usuarios' then
+    if exists(select 1 from public.usuarios where opm_id = new.opm_id and perfil = new.perfil and id <> new.id)
+       or exists(select 1 from public.usuarios_convites where opm_id = new.opm_id and perfil = new.perfil and email <> coalesce(lower(new.email), '')) then
+      raise exception 'Esta unidade já tem um %. Remova o atual antes de designar outro.', v_nome using errcode = 'P0001';
+    end if;
+  else
+    if exists(select 1 from public.usuarios where opm_id = new.opm_id and perfil = new.perfil)
+       or exists(select 1 from public.usuarios_convites where opm_id = new.opm_id and perfil = new.perfil and id <> new.id) then
+      raise exception 'Esta unidade já tem um % (ou convite pendente). Remova o atual antes de designar outro.', v_nome using errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_perfil_unico on public.usuarios;
+create trigger t_perfil_unico before insert or update of perfil on public.usuarios
+  for each row execute function public.t_perfil_unico();
+drop trigger if exists t_perfil_unico on public.usuarios_convites;
+create trigger t_perfil_unico before insert or update of perfil on public.usuarios_convites
+  for each row execute function public.t_perfil_unico();
+
+-- Usuários: cada um vê os da OPM; altera/remove só quem tem hierarquia sobre o perfil (antes e depois)
+drop policy if exists usu_admin_upd on public.usuarios;
+drop policy if exists usu_gerir_upd on public.usuarios;
+create policy usu_gerir_upd on public.usuarios for update to authenticated
+  using (opm_id = public.current_opm_id() and public.pode_gerir_perfil(perfil) and id <> auth.uid())
+  with check (opm_id = public.current_opm_id() and public.pode_gerir_perfil(perfil));
+drop policy if exists usu_admin_del on public.usuarios;
+drop policy if exists usu_gerir_del on public.usuarios;
+create policy usu_gerir_del on public.usuarios for delete to authenticated
+  using (opm_id = public.current_opm_id() and public.pode_gerir_perfil(perfil) and id <> auth.uid());
+
+-- Convites: cada gestor convida e cancela os perfis que pode gerir
+drop policy if exists conv_admin on public.usuarios_convites;
+drop policy if exists conv_gerir on public.usuarios_convites;
+create policy conv_gerir on public.usuarios_convites for all to authenticated
+  using (opm_id = public.current_opm_id() and public.pode_gerir_perfil(perfil))
+  with check (opm_id = public.current_opm_id() and public.pode_gerir_perfil(perfil));
+
+revoke all on function public.t_perfil_unico() from public, anon, authenticated;
+grant execute on function public.perfil_atual() to authenticated;
+grant execute on function public.pode_gerir_perfil(text) to authenticated;
