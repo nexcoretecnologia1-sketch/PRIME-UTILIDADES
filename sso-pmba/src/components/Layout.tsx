@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
-  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon,
+  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
 } from "lucide-react";
 import { NOME_PERFIL, type Acao } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
@@ -24,6 +24,9 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/entregas", rotulo: "Protocolo e Entregas", icone: PackageCheck },
   { to: "/certidoes", rotulo: "Certidões", icone: FileBadge2, grupo: "Documentos" },
   { to: "/relatorios", rotulo: "Relatórios", icone: BarChart3 },
+  { to: "/arquivos", rotulo: "Arquivo de Documentos", icone: Archive },
+  { to: "/eleicoes", rotulo: "Eleição do PM Padrão", icone: Award, grupo: "Valorização" },
+  { to: "/elogios", rotulo: "Elogios", icone: Medal },
   { to: "/configuracoes", rotulo: "Configurações da OPM", icone: Settings, grupo: "Sistema", acao: "configurar" },
   { to: "/usuarios", rotulo: "Usuários e Acessos", icone: UserCog, acao: "usuarios" },
 ];

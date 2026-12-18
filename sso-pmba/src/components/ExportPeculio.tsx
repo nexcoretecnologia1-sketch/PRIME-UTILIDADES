@@ -77,8 +77,15 @@ export function ExportPeculio({ lista, aberto, aoFechar, subtitulo }: { lista: P
           foto: await fotoParaPainel(app.fotoUrl(p)),
         };
       }));
+      // PM Padrão eleitos (mês e ano, oficial e praça) para o painel
+      const padrao = app.eleicoes.filter((e) => e.status === "encerrada" && e.vencedor_id).map((e) => {
+        const p = app.polMap.get(e.vencedor_id!);
+        return { periodo: e.periodo, mes: e.mes, ano: e.ano, categoria: e.categoria, mat: e.vencedor_matricula ?? "",
+          grad: e.vencedor_posto ?? "", nome: e.vencedor_nome ?? "", guerra: p?.nome_guerra ?? "",
+          texto: e.modo === "votacao" ? `Eleito pelo efetivo com ${e.votos_vencedor ?? 0} voto(s)` : e.justificativa ?? "Designado pelo Comando" };
+      });
       const arq = { formato: "gpe-peculio-painel", versao: 1, gerado_em: new Date().toISOString(),
-        unidade: app.opm?.sigla || app.opm?.nome_oficial || "", pessoas };
+        unidade: app.opm?.sigla || app.opm?.nome_oficial || "", pessoas, padrao };
       const data = new Date().toISOString().slice(0, 10);
       baixar(new Blob([JSON.stringify(arq)], { type: "application/json" }), `peculio-painel-tv-${data}.json`);
       const semFoto = pessoas.filter((x) => !x.foto).length;

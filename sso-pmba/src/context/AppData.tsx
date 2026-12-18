@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { backend } from "@/lib/backend";
 import type {
-  Afastamento, DocumentoEmitido, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
+  Afastamento, DocumentoEmitido, Eleicao, Elogio, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
   Sessao, Setor, TableName, Tabelas, TipoAfastamento,
 } from "@/lib/types";
 import { mapaPostos, ordenarEfetivo, type MapaPostos } from "@/lib/hierarquia";
@@ -21,9 +21,11 @@ type Dados = {
   entregas_itens: EntregaItem[];
   modelos_documentos: ModeloDocumento[];
   documentos_emitidos: DocumentoEmitido[];
+  eleicoes: Eleicao[];
+  elogios: Elogio[];
 };
 const TABELAS = ["postos_graduacoes", "setores", "tipos_afastamento", "policiais", "ferias", "afastamentos",
-  "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos"] as const;
+  "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos", "eleicoes", "elogios"] as const;
 
 const VAZIO: Dados = Object.fromEntries(TABELAS.map((t) => [t, []])) as unknown as Dados;
 
@@ -37,8 +39,23 @@ export interface PedidoEmissao {
   arquivo: string;            // nome base do arquivo
   tabela?: Tabela;
   texto?: Texto;
+  /** Gera o arquivo por conta própria (ex.: modelo Word anexado), recebendo o cabeçalho já numerado */
+  gerar?: (cab: Cabecalho) => Promise<Blob>;
   policialId?: string | null;
+  /** Não baixar automaticamente (ex.: geração em lote) */
+  semBaixar?: boolean;
 }
+
+/** Pasta do arquivo de documentos por tipo */
+export function categoriaDoc(tipo: string): string {
+  if (tipo.startsWith("CERTIDAO")) return "Certidões e Declarações";
+  if (tipo.startsWith("MAPA")) return "Mapas CET / Substituição";
+  return ({ PECULIO: "Pecúlio", FERIAS: "Férias", ANIVERSARIANTES: "Aniversariantes", ENTREGA: "Protocolo e Entregas",
+    PLANO_FERIAS: "Férias", AFASTAMENTOS: "Afastamentos", TESTE: "Testes do padrão", ELOGIO: "Elogios", ELEICAO: "Eleição do PM Padrão" } as Record<string, string>)[tipo] ?? "Outros";
+}
+const MIME: Record<Formato, string> = { pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 
 interface Toast { id: number; msg: string; tipo: "ok" | "erro" | "info" }
 
@@ -183,13 +200,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // jsPDF / docx / SheetJS só são carregados na primeira emissão
       const { docxTabela, docxTexto, pdfTabela, pdfTexto, xlsxTabela } = await import("@/lib/documentos");
       let blob: Blob;
-      if (p.texto) blob = p.formato === "docx" ? await docxTexto(cab, p.texto) : pdfTexto(cab, p.texto);
+      if (p.gerar) blob = await p.gerar(cab);
+      else if (p.texto) blob = p.formato === "docx" ? await docxTexto(cab, p.texto) : pdfTexto(cab, p.texto);
       else if (p.tabela) {
         blob = p.formato === "pdf" ? pdfTabela(cab, p.tabela) : p.formato === "xlsx" ? xlsxTabela(cab, p.tabela) : await docxTabela(cab, p.tabela);
       } else throw new Error("Nada para emitir");
       const seguro = p.arquivo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "_");
-      baixar(blob, `${seguro}_${numero.replace("/", "-")}.${p.formato}`);
-      toast(`Documento nº ${numero} emitido (${p.formato.toUpperCase()}).`);
+      const nome = `${seguro}_${numero.replace("/", "-")}.${p.formato}`;
+      if (!p.semBaixar) baixar(blob, nome);
+      // guarda uma cópia no Arquivo (pesquisa e backup)
+      let arquivado = true;
+      try {
+        const pasta = categoriaDoc(p.tipo).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "_");
+        const arq = new Blob([blob], { type: MIME[p.formato] });
+        const caminho = await backend.enviarArquivo(`docs/${numero.split("/")[1]}/${pasta}/${nome}`, arq);
+        await backend.anexarArquivoDocumento(numero, caminho, nome, arq.size);
+      } catch { arquivado = false; }
+      toast(arquivado ? `Documento nº ${numero} emitido (${p.formato.toUpperCase()}) e guardado no Arquivo.`
+        : `Documento nº ${numero} emitido, mas não foi possível guardar a cópia no Arquivo.`, arquivado ? "ok" : "info");
       recarregar("documentos_emitidos");
       return numero;
     } catch (e) {

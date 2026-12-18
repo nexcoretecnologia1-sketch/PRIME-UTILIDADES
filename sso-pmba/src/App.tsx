@@ -18,6 +18,10 @@ const Configuracoes = lazy(() => import("./pages/Configuracoes"));
 const Portal = lazy(() => import("./pages/Portal"));
 const Usuarios = lazy(() => import("./pages/Usuarios"));
 const ModoTv = lazy(() => import("./pages/ModoTv"));
+const Eleicoes = lazy(() => import("./pages/Eleicoes"));
+const Votacao = lazy(() => import("./pages/Votacao"));
+const Elogios = lazy(() => import("./pages/Elogios"));
+const Arquivos = lazy(() => import("./pages/Arquivos"));
 
 export default function App() {
   const { sessao, opm, carregando } = useApp();
@@ -28,6 +32,7 @@ export default function App() {
       <Route path="/portal/:token" element={<Portal />} />
       {/* Modo TV público (somente leitura) para a TV corporativa */}
       <Route path="/tv/:token" element={<ModoTv />} />
+      <Route path="/eleicao/:token" element={<Votacao />} />
       <Route path="*" element={
         carregando ? (
           <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
@@ -58,6 +63,9 @@ function AreaRestrita() {
         <Route path="entregas/:id" element={<Entregas />} />
         <Route path="certidoes" element={<Certidoes />} />
         <Route path="relatorios" element={<Relatorios />} />
+        <Route path="eleicoes" element={<Eleicoes />} />
+        <Route path="elogios" element={<Elogios />} />
+        <Route path="arquivos" element={<Arquivos />} />
         <Route path="configuracoes" element={pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />} />
         <Route path="usuarios" element={pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1018,3 +1018,304 @@ create policy conv_gerir on public.usuarios_convites for all to authenticated
 revoke all on function public.t_perfil_unico() from public, anon, authenticated;
 grant execute on function public.perfil_atual() to authenticated;
 grant execute on function public.pode_gerir_perfil(text) to authenticated;
+
+-- =====================================================================
+-- ELEIÇÃO DO PM PADRÃO, ELOGIOS E ARQUIVO DE DOCUMENTOS (GPE)
+-- =====================================================================
+-- Comando da unidade: Administrador, Comandante e Subcomandante (conduzem as eleições)
+create or replace function public.is_comando() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil in ('admin','comandante','subcomandante'))
+$$;
+
+create table if not exists public.eleicoes (
+  id                 uuid primary key default gen_random_uuid(),
+  opm_id             uuid not null references public.opm(id) on delete cascade,
+  periodo            text not null check (periodo in ('mes','ano')),
+  mes                int  check (mes between 1 and 12),
+  ano                int  not null check (ano between 2000 and 2100),
+  categoria          text not null check (categoria in ('oficial','praca')),
+  modo               text not null check (modo in ('votacao','designacao')),
+  status             text not null default 'aberta' check (status in ('aberta','encerrada')),
+  token              text not null unique default encode(gen_random_bytes(12), 'hex'),
+  candidatos         jsonb not null default '[]',  -- [{policial_id, posto, nome, nome_guerra, matricula, motivo}] (gerado pelo banco)
+  resultado          jsonb,                        -- [{policial_id, votos}] (gerado pela apuração)
+  fecha_em           timestamptz,
+  vencedor_id        uuid references public.policiais(id) on delete set null,
+  vencedor_nome      text,
+  vencedor_posto     text,
+  vencedor_matricula text,
+  votos_vencedor     int,
+  total_votos        int not null default 0,
+  justificativa      text,
+  criado_por         uuid default auth.uid(),
+  created_at         timestamptz not null default now(),
+  encerrada_em       timestamptz,
+  constraint eleicoes_mes_ck check ((periodo = 'mes') = (mes is not null))
+);
+create unique index if not exists eleicoes_unica on public.eleicoes (opm_id, periodo, coalesce(mes, 0), ano, categoria);
+
+-- Votos: secretos. Ninguém lê pela API; a contagem sai só pela apuração do Comando.
+create table if not exists public.eleicao_votos (
+  id           uuid primary key default gen_random_uuid(),
+  eleicao_id   uuid not null references public.eleicoes(id) on delete cascade,
+  eleitor_id   uuid references public.policiais(id) on delete set null,
+  candidato_id uuid not null,
+  votado_em    timestamptz not null default now(),
+  unique (eleicao_id, eleitor_id)
+);
+alter table public.eleicao_votos enable row level security;
+revoke all on public.eleicao_votos from anon, authenticated;
+
+create or replace function public._categoria_pm(p_posto uuid) returns text
+language sql stable security definer set search_path = public, extensions as $$
+  select case when g.civil then null when g.peso < 70 then 'oficial' else 'praca' end
+    from public.postos_graduacoes g where g.id = p_posto
+$$;
+
+create or replace function public.t_eleicao_valida() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_qtd int; p record;
+begin
+  if tg_op = 'UPDATE' and coalesce(current_setting('gpe.apurando', true), '') <> 'on' and (
+     new.resultado is distinct from old.resultado or new.total_votos is distinct from old.total_votos
+     or new.votos_vencedor is distinct from old.votos_vencedor) then
+    raise exception 'O resultado da votação só é gerado pela apuração';
+  end if;
+  if tg_op = 'INSERT' then new.resultado := null; new.total_votos := 0; new.votos_vencedor := null; end if;
+  if tg_op = 'UPDATE' and (new.opm_id <> old.opm_id or new.modo <> old.modo or new.categoria <> old.categoria) then
+    raise exception 'Unidade, modo e categoria da eleição não podem ser alterados';
+  end if;
+  if tg_op = 'INSERT' or new.candidatos is distinct from old.candidatos then
+    if tg_op = 'UPDATE' and exists(select 1 from public.eleicao_votos where eleicao_id = new.id) then
+      raise exception 'A votação já recebeu votos: os candidatos não podem ser alterados';
+    end if;
+    v_qtd := (select count(distinct x.e->>'policial_id') from jsonb_array_elements(coalesce(new.candidatos, '[]')) x(e));
+    new.candidatos := coalesce((
+      select jsonb_agg(jsonb_build_object('policial_id', pol.id, 'posto', g.sigla, 'nome', pol.nome_completo,
+               'nome_guerra', pol.nome_guerra, 'matricula', pol.matricula, 'motivo', nullif(trim(x.e->>'motivo'), '')) order by x.ord)
+        from (select distinct on (e->>'policial_id') e, ord from jsonb_array_elements(coalesce(new.candidatos, '[]')) with ordinality t(e, ord)
+               order by e->>'policial_id', ord) x
+        join public.policiais pol on pol.id = (x.e->>'policial_id')::uuid and pol.opm_id = new.opm_id and pol.situacao_cadastro = 'aprovado'
+        join public.postos_graduacoes g on g.id = pol.posto_id
+       where public._categoria_pm(g.id) = new.categoria), '[]');
+    if jsonb_array_length(new.candidatos) <> v_qtd then
+      raise exception 'Há indicado(s) fora da categoria (%) ou fora do efetivo aprovado da unidade', case new.categoria when 'oficial' then 'Oficiais' else 'Praças' end;
+    end if;
+    if new.modo = 'votacao' and v_qtd < 3 then raise exception 'Indique pelo menos 3 nomes para a votação'; end if;
+  end if;
+  if new.vencedor_id is null then
+    new.vencedor_nome := null; new.vencedor_posto := null; new.vencedor_matricula := null;
+  elsif tg_op = 'INSERT' or new.vencedor_id is distinct from old.vencedor_id then
+    select pol.nome_completo, g.sigla, pol.matricula, public._categoria_pm(g.id) as cat into p
+      from public.policiais pol join public.postos_graduacoes g on g.id = pol.posto_id
+     where pol.id = new.vencedor_id and pol.opm_id = new.opm_id;
+    if p.cat is distinct from new.categoria then raise exception 'O eleito precisa ser da categoria da eleição'; end if;
+    if new.modo = 'votacao' and not exists(select 1 from jsonb_array_elements(new.candidatos) c where (c->>'policial_id')::uuid = new.vencedor_id) then
+      raise exception 'O eleito precisa estar entre os indicados';
+    end if;
+    new.vencedor_nome := p.nome_completo; new.vencedor_posto := p.sigla; new.vencedor_matricula := p.matricula;
+  end if;
+  if new.modo = 'designacao' then
+    if new.vencedor_id is null then raise exception 'Informe o policial designado'; end if;
+    new.status := 'encerrada'; new.encerrada_em := coalesce(new.encerrada_em, now());
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_eleicao_valida on public.eleicoes;
+create trigger t_eleicao_valida before insert or update on public.eleicoes for each row execute function public.t_eleicao_valida();
+
+alter table public.eleicoes enable row level security;
+drop policy if exists eleicoes_ler on public.eleicoes;
+create policy eleicoes_ler on public.eleicoes for select to authenticated
+  using (opm_id = public.current_opm_id() and public.is_gestor());
+drop policy if exists eleicoes_comando on public.eleicoes;
+create policy eleicoes_comando on public.eleicoes for all to authenticated
+  using (opm_id = public.current_opm_id() and public.is_comando())
+  with check (opm_id = public.current_opm_id() and public.is_comando());
+
+-- Página pública de votação (link enviado ao efetivo)
+create or replace function public.eleicao_info(p_token text) returns jsonb
+language sql stable security definer set search_path = public, extensions as $$
+  select jsonb_build_object(
+    'opm', jsonb_build_object('sistema_sigla', o.sistema_sigla, 'nome_oficial', o.nome_oficial, 'sigla', o.sigla, 'cpr', o.cpr,
+                              'logo_url', o.logo_url, 'instituicao', o.instituicao),
+    'eleicao', jsonb_build_object('periodo', e.periodo, 'mes', e.mes, 'ano', e.ano, 'categoria', e.categoria, 'fecha_em', e.fecha_em,
+                                  'aberta', e.status = 'aberta' and (e.fecha_em is null or e.fecha_em > now())),
+    'candidatos', (select coalesce(jsonb_agg(jsonb_build_object('policial_id', c->>'policial_id', 'posto', c->>'posto', 'nome', c->>'nome',
+                     'nome_guerra', c->>'nome_guerra', 'motivo', c->>'motivo', 'foto', pol.foto_url) order by ord), '[]')
+                   from jsonb_array_elements(e.candidatos) with ordinality t(c, ord)
+                   left join public.policiais pol on pol.id = (c->>'policial_id')::uuid),
+    'vencedor', case when e.status = 'encerrada' and e.vencedor_id is not null
+                     then jsonb_build_object('posto', e.vencedor_posto, 'nome', e.vencedor_nome) end)
+  from public.eleicoes e join public.opm o on o.id = e.opm_id
+  where e.token = p_token and e.modo = 'votacao'
+$$;
+
+create or replace function public.eleicao_votar(p_token text, p_matricula text, p_cpf text, p_candidato uuid) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare e public.eleicoes; p public.policiais;
+begin
+  select * into e from public.eleicoes where token = p_token and modo = 'votacao';
+  if e.id is null then raise exception 'Votação não encontrada'; end if;
+  if e.status <> 'aberta' or (e.fecha_em is not null and e.fecha_em <= now()) then raise exception 'Esta votação está encerrada'; end if;
+  select * into p from public.policiais
+   where opm_id = e.opm_id and matricula = trim(p_matricula) and public._so_digitos(cpf) = public._so_digitos(p_cpf)
+     and situacao_cadastro = 'aprovado';
+  if p.id is null then raise exception 'Matrícula e CPF não conferem com o Pecúlio da unidade'; end if;
+  if public._categoria_pm(p.posto_id) is null then raise exception 'Somente policiais militares do efetivo votam'; end if;
+  if not exists(select 1 from jsonb_array_elements(e.candidatos) c where (c->>'policial_id')::uuid = p_candidato) then
+    raise exception 'Candidato inválido';
+  end if;
+  if p_candidato = p.id then raise exception 'Não é permitido votar em si mesmo'; end if;
+  insert into public.eleicao_votos (eleicao_id, eleitor_id, candidato_id) values (e.id, p.id, p_candidato)
+  on conflict (eleicao_id, eleitor_id) do nothing;
+  if not found then raise exception 'Seu voto já foi registrado nesta eleição'; end if;
+  return to_char(now() at time zone 'America/Bahia', 'DD/MM/YYYY "às" HH24:MI');
+end $$;
+
+-- Parcial (só o Comando)
+create or replace function public.eleicao_apuracao(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare e public.eleicoes;
+begin
+  if not public.is_comando() then raise exception 'Sem permissão'; end if;
+  select * into e from public.eleicoes where id = p_id and opm_id = public.current_opm_id();
+  if e.id is null then return null; end if;
+  return jsonb_build_object(
+    'total', (select count(*) from public.eleicao_votos where eleicao_id = e.id),
+    'eleitores', (select count(*) from public.policiais pol where pol.opm_id = e.opm_id and pol.situacao_cadastro = 'aprovado'
+                   and public._categoria_pm(pol.posto_id) is not null),
+    'votos', (select coalesce(jsonb_object_agg(candidato_id, n), '{}') from
+               (select candidato_id, count(*) n from public.eleicao_votos where eleicao_id = e.id group by 1) x));
+end $$;
+
+-- Encerra e apura. Em empate, o Comando desempata entre os mais votados (p_vencedor).
+create or replace function public.eleicao_encerrar(p_id uuid, p_vencedor uuid default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare e public.eleicoes; r jsonb; v_total int; v_max int; v_top uuid[];
+begin
+  if not public.is_comando() then raise exception 'Sem permissão'; end if;
+  select * into e from public.eleicoes where id = p_id and opm_id = public.current_opm_id() for update;
+  if e.id is null or e.modo <> 'votacao' then raise exception 'Votação não encontrada'; end if;
+  with c as (
+    select (x.c->>'policial_id')::uuid as pid, x.ord, coalesce(v.n, 0)::int as votos
+      from jsonb_array_elements(e.candidatos) with ordinality x(c, ord)
+      left join (select candidato_id, count(*) n from public.eleicao_votos where eleicao_id = e.id group by 1) v
+        on v.candidato_id = (x.c->>'policial_id')::uuid)
+  select jsonb_agg(jsonb_build_object('policial_id', pid, 'votos', votos) order by votos desc, ord), coalesce(sum(votos), 0), max(votos)
+    into r, v_total, v_max from c;
+  select array_agg((x->>'policial_id')::uuid) into v_top from jsonb_array_elements(r) x where (x->>'votos')::int = v_max;
+  if p_vencedor is not null then
+    if v_max > 0 and not (p_vencedor = any(v_top)) then raise exception 'O desempate só pode escolher entre os mais votados'; end if;
+  elsif v_max > 0 and array_length(v_top, 1) = 1 then
+    p_vencedor := v_top[1];
+  end if;
+  perform set_config('gpe.apurando', 'on', true);
+  update public.eleicoes set status = 'encerrada', encerrada_em = now(), resultado = r, total_votos = v_total,
+         vencedor_id = p_vencedor, votos_vencedor = case when p_vencedor is null then null else
+           (select (x->>'votos')::int from jsonb_array_elements(r) x where (x->>'policial_id')::uuid = p_vencedor) end
+   where id = e.id;
+  perform set_config('gpe.apurando', 'off', true);
+  return jsonb_build_object('empate', p_vencedor is null and v_max > 0, 'sem_votos', v_max = 0,
+                            'mais_votados', to_jsonb(coalesce(v_top, '{}')), 'total', v_total);
+end $$;
+
+-- Foto dos indicados visível na página pública enquanto a votação está aberta
+create or replace function public.foto_de_candidato(p_nome text) returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.eleicoes e cross join jsonb_array_elements(e.candidatos) c
+                  join public.policiais pol on pol.id = (c->>'policial_id')::uuid
+                 where e.modo = 'votacao' and e.status = 'aberta' and pol.foto_url = p_nome)
+$$;
+drop policy if exists fotos_eleicao on storage.objects;
+create policy fotos_eleicao on storage.objects for select to anon, authenticated
+  using (bucket_id = 'fotos' and public.foto_de_candidato(name));
+
+-- ELOGIOS
+create table if not exists public.elogios (
+  id              uuid primary key default gen_random_uuid(),
+  opm_id          uuid not null references public.opm(id) on delete cascade,
+  tipo            text not null default 'individual' check (tipo in ('individual','coletivo')),
+  natureza        text not null default 'Elogio Individual',
+  policiais       uuid[] not null default '{}',
+  nomes           text,                -- "SD PM FULANO; CB PM BELTRANO" (fica mesmo se o cadastro sair)
+  motivo          text not null,
+  data            date not null default current_date,
+  modelo_codigo   text,
+  numeros         text,                -- números de controle dos documentos gerados
+  criado_por      uuid default auth.uid(),
+  created_at      timestamptz not null default now()
+);
+alter table public.elogios enable row level security;
+drop policy if exists elogios_ler on public.elogios;
+create policy elogios_ler on public.elogios for select to authenticated using (opm_id = public.current_opm_id() and public.is_gestor());
+drop policy if exists elogios_incluir on public.elogios;
+create policy elogios_incluir on public.elogios for insert to authenticated with check (opm_id = public.current_opm_id() and public.is_gestor());
+drop policy if exists elogios_alterar on public.elogios;
+create policy elogios_alterar on public.elogios for update to authenticated
+  using (opm_id = public.current_opm_id() and public.is_gestor()) with check (opm_id = public.current_opm_id() and public.is_gestor());
+drop policy if exists elogios_excluir on public.elogios;
+create policy elogios_excluir on public.elogios for delete to authenticated using (opm_id = public.current_opm_id() and public.pode_excluir());
+
+-- Modelo Word (.docx) anexado e arquivo gerado de cada documento
+alter table public.modelos_documentos add column if not exists arquivo_path text;
+alter table public.documentos_emitidos add column if not exists arquivo_path text;
+alter table public.documentos_emitidos add column if not exists arquivo_nome text;
+alter table public.documentos_emitidos add column if not exists tamanho_bytes bigint;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('arquivos', 'arquivos', false, 20971520, array['application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists arquivos_ler on storage.objects;
+create policy arquivos_ler on storage.objects for select to authenticated
+  using (bucket_id = 'arquivos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+drop policy if exists arquivos_incluir on storage.objects;
+create policy arquivos_incluir on storage.objects for insert to authenticated
+  with check (bucket_id = 'arquivos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+drop policy if exists arquivos_alterar on storage.objects;
+create policy arquivos_alterar on storage.objects for update to authenticated
+  using (bucket_id = 'arquivos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text)
+  with check (bucket_id = 'arquivos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+drop policy if exists arquivos_excluir on storage.objects;
+create policy arquivos_excluir on storage.objects for delete to authenticated
+  using (bucket_id = 'arquivos' and public.is_admin() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+
+-- Restauração de backup (só o Administrador): mantém número de controle e data originais
+create or replace function public.importar_documento(p jsonb) returns boolean
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_opm uuid := public.current_opm_id(); v_num text := p->>'numero_controle'; v_path text := nullif(p->>'arquivo_path', '');
+begin
+  if not public.is_admin() then raise exception 'Apenas o Administrador restaura backups'; end if;
+  if v_num is null or v_num !~ '^\d{1,6}/\d{4}$' then raise exception 'Número de controle inválido: %', v_num; end if;
+  if v_path is not null and split_part(v_path, '/', 1) <> v_opm::text then raise exception 'Caminho de arquivo inválido'; end if;
+  if exists(select 1 from public.documentos_emitidos where opm_id = v_opm and numero_controle = v_num) then
+    update public.documentos_emitidos set arquivo_path = coalesce(arquivo_path, v_path), arquivo_nome = coalesce(arquivo_nome, p->>'arquivo_nome'),
+           tamanho_bytes = coalesce(tamanho_bytes, nullif(p->>'tamanho_bytes', '')::bigint)
+     where opm_id = v_opm and numero_controle = v_num;
+    return false;
+  end if;
+  insert into public.documentos_emitidos (opm_id, numero_controle, tipo, titulo, formato, policial_id, emitido_por, emitido_em,
+                                          arquivo_path, arquivo_nome, tamanho_bytes)
+  values (v_opm, v_num, coalesce(p->>'tipo', 'OUTROS'), coalesce(p->>'titulo', 'Documento restaurado'), p->>'formato',
+          (select id from public.policiais where id::text = p->>'policial_id' and opm_id = v_opm), auth.uid(),
+          coalesce((p->>'emitido_em')::timestamptz, now()), v_path, p->>'arquivo_nome', nullif(p->>'tamanho_bytes', '')::bigint);
+  insert into public.controle_numeracao (opm_id, ano, ultimo)
+  values (v_opm, split_part(v_num, '/', 2)::int, split_part(v_num, '/', 1)::int)
+  on conflict (opm_id, ano) do update set ultimo = greatest(controle_numeracao.ultimo, excluded.ultimo);
+  return true;
+end $$;
+
+-- Execução das funções
+revoke all on function public._categoria_pm(uuid) from public, anon, authenticated;
+revoke all on function public.t_eleicao_valida() from public, anon, authenticated;
+revoke all on function public.is_comando() from public, anon;
+grant execute on function public.is_comando() to authenticated;
+revoke all on function public.eleicao_apuracao(uuid), public.eleicao_encerrar(uuid, uuid), public.importar_documento(jsonb) from public, anon;
+grant execute on function public.eleicao_apuracao(uuid), public.eleicao_encerrar(uuid, uuid), public.importar_documento(jsonb) to authenticated;
+revoke all on function public.eleicao_info(text), public.eleicao_votar(text, text, text, uuid), public.foto_de_candidato(text) from public;
+grant execute on function public.eleicao_info(text), public.eleicao_votar(text, text, text, uuid), public.foto_de_candidato(text) to anon, authenticated;

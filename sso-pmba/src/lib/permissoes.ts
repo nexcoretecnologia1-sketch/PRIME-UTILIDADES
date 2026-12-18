@@ -5,14 +5,16 @@ export type Acao =
   | "operar"       // cadastrar, alterar, aprovar conferências, lançar férias/afastamentos, entregas, emitir documentos
   | "excluir"      // apagar registros
   | "configurar"   // Configurações da OPM, postos/setores, padrão de documentos, portal e Modo TV
-  | "usuarios";    // convidar e remover usuários dos perfis abaixo na hierarquia
+  | "usuarios"     // convidar e remover usuários dos perfis abaixo na hierarquia
+  | "comando"      // conduzir a eleição do PM Padrão (indicar, abrir, apurar, designar)
+  | "restaurar";   // restaurar backup do arquivo de documentos
 
 export type PerfilEquipe = Exclude<Perfil, "pm">;
 
 const MATRIZ: Record<Perfil, Acao[]> = {
-  admin: ["operar", "excluir", "configurar", "usuarios"],
-  comandante: ["operar", "excluir", "usuarios"],
-  subcomandante: ["operar", "excluir", "usuarios"],
+  admin: ["operar", "excluir", "configurar", "usuarios", "comando", "restaurar"],
+  comandante: ["operar", "excluir", "usuarios", "comando"],
+  subcomandante: ["operar", "excluir", "usuarios", "comando"],
   chefe: ["operar", "excluir", "usuarios"],
   auxiliar: ["operar"],
   pm: [],

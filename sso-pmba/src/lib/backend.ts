@@ -1,9 +1,10 @@
 // Camada de dados: Supabase (produção) ou navegador (modo demonstração).
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
-  Carimbo, Convite, DocumentoEmitido, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
-  ResultadoAssinatura, Sessao, TableName, Tabelas, TvPainel, Usuario,
+  Apuracao, Carimbo, Convite, DocumentoEmitido, Eleicao, EleicaoPublica, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
+  ResultadoAssinatura, ResultadoEncerramento, Sessao, TableName, Tabelas, TvPainel, Usuario,
 } from "./types";
+import { idbGravar, idbLer } from "./idb";
 import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
 import { addDias, hojeISO, soDigitos, uid } from "./format";
 import { lerArquivo } from "./imagem";
@@ -44,6 +45,17 @@ export interface Backend {
   removerUsuario(id: string): Promise<void>;
   // Modo TV (público, somente leitura)
   tvPainel(token: string): Promise<TvPainel | null>;
+  // Arquivo de documentos (bucket privado "arquivos": <opm>/<caminho>)
+  enviarArquivo(caminho: string, arquivo: Blob): Promise<string>;
+  baixarArquivo(caminhoCompleto: string): Promise<Blob>;
+  anexarArquivoDocumento(numero: string, caminhoCompleto: string, nome: string, tamanho: number): Promise<void>;
+  importarDocumento(doc: Partial<DocumentoEmitido>): Promise<boolean>;
+  // Eleição do PM Padrão
+  eleicaoInfo(token: string): Promise<EleicaoPublica | null>;
+  eleicaoVotar(token: string, matricula: string, cpf: string, candidatoId: string): Promise<string>;
+  eleicaoApuracao(id: string): Promise<Apuracao | null>;
+  eleicaoEncerrar(id: string, vencedorId?: string | null): Promise<ResultadoEncerramento>;
+  urlsFotosPublicas(caminhos: string[]): Promise<Record<string, string>>;
 }
 
 // Colunas calculadas pelo banco (não podem ser gravadas)
@@ -236,6 +248,56 @@ class SupabaseBackend implements Backend {
     if (error) throw error;
     return (data as TvPainel) ?? null;
   }
+  async enviarArquivo(caminho: string, arquivo: Blob) {
+    const completo = `${this.opmId}/${caminho}`;
+    const { error } = await this.sb.storage.from("arquivos").upload(completo, arquivo, { upsert: true, contentType: arquivo.type || undefined });
+    if (error) throw new Error(`Falha ao guardar o arquivo: ${error.message}`);
+    return completo;
+  }
+  async baixarArquivo(caminhoCompleto: string) {
+    const { data, error } = await this.sb.storage.from("arquivos").download(caminhoCompleto);
+    if (error || !data) throw new Error("Arquivo não encontrado no armazenamento.");
+    return data;
+  }
+  async anexarArquivoDocumento(numero: string, caminhoCompleto: string, nome: string, tamanho: number) {
+    const { error } = await this.sb.from("documentos_emitidos")
+      .update({ arquivo_path: caminhoCompleto, arquivo_nome: nome, tamanho_bytes: tamanho }).eq("numero_controle", numero);
+    if (error) throw traduzErro(error);
+  }
+  async importarDocumento(doc: Partial<DocumentoEmitido>) {
+    const { data, error } = await this.sb.rpc("importar_documento", { p: doc });
+    if (error) throw new Error(error.message);
+    return !!data;
+  }
+  async eleicaoInfo(token: string) {
+    const { data, error } = await this.sb.rpc("eleicao_info", { p_token: token });
+    if (error) throw error;
+    return (data as EleicaoPublica) ?? null;
+  }
+  async eleicaoVotar(token: string, matricula: string, cpf: string, candidatoId: string) {
+    const { data, error } = await this.sb.rpc("eleicao_votar", { p_token: token, p_matricula: matricula, p_cpf: cpf, p_candidato: candidatoId });
+    if (error) throw new Error(error.message);
+    return data as string;
+  }
+  async eleicaoApuracao(id: string) {
+    const { data, error } = await this.sb.rpc("eleicao_apuracao", { p_id: id });
+    if (error) throw new Error(error.message);
+    return (data as Apuracao) ?? null;
+  }
+  async eleicaoEncerrar(id: string, vencedorId?: string | null) {
+    const { data, error } = await this.sb.rpc("eleicao_encerrar", { p_id: id, p_vencedor: vencedorId ?? null });
+    if (error) throw new Error(error.message);
+    return data as ResultadoEncerramento;
+  }
+  async urlsFotosPublicas(caminhos: string[]) {
+    const out: Record<string, string> = {};
+    await Promise.all([...new Set(caminhos.filter(Boolean))].map(async (c) => {
+      if (c.startsWith("data:") || c.startsWith("http")) { out[c] = c; return; }
+      const { data } = await this.sb.storage.from("fotos").createSignedUrl(c, 60 * 60 * 2);
+      if (data?.signedUrl) out[c] = data.signedUrl;
+    }));
+    return out;
+  }
 }
 
 function traduzErro(e: { message: string; code?: string }) {
@@ -273,6 +335,9 @@ class DemoBackend implements Backend {
       db.perfisComando = true;
     }
     this.db.convites ??= [];
+    this.db.eleicoes ??= [];
+    this.db.eleicao_votos ??= [];
+    this.db.elogios ??= [];
     this.db.opm.tv_token ??= "demo-tv";
     this.db.opm.tv_ativo ??= true;
     this.pronto = salvo ? Promise.resolve() : this.semearPins();
@@ -338,6 +403,17 @@ class DemoBackend implements Backend {
     }
     let final: Record<string, unknown>;
     const idx = r.id ? lista.findIndex((x) => x.id === r.id) : -1;
+    if (t === "eleicoes") {
+      if (!pode(this.perfilAtual(), "comando")) throw new Error("Somente o Comandante, o Subcomandante ou o Administrador conduzem a eleição.");
+      const anterior = idx >= 0 ? (lista[idx] as unknown as Eleicao) : null;
+      const base = anterior ? { ...anterior, ...r } : { status: "aberta", token: uid().replace(/-/g, "").slice(0, 24), resultado: null, total_votos: 0,
+        votos_vencedor: null, vencedor_id: null, fecha_em: null, justificativa: null, encerrada_em: null, candidatos: [], ...r,
+        id: (r.id as string) ?? uid(), opm_id: this.db.opm.id, created_at: new Date().toISOString() };
+      final = this.validarEleicao(base as unknown as Eleicao, anterior) as unknown as Record<string, unknown>;
+      if (idx >= 0) lista[idx] = final; else lista.push(final);
+      this.gravar();
+      return structuredClone(final) as unknown as Tabelas[T];
+    }
     if (idx >= 0) {
       final = { ...lista[idx], ...r, updated_at: new Date().toISOString() };
       this.calcular(t, final);
@@ -369,7 +445,8 @@ class DemoBackend implements Backend {
   async excluir(t: TableName, id: string) {
     const pf = this.perfilAtual();
     const soAdmin = t === "postos_graduacoes" || t === "setores" || t === "documentos_emitidos";
-    if (soAdmin ? pf !== "admin" : !pode(pf, "excluir")) throw new Error("Seu perfil não permite excluir este registro.");
+    if (t === "eleicoes" ? !pode(pf, "comando") : soAdmin ? pf !== "admin" : !pode(pf, "excluir")) throw new Error("Seu perfil não permite excluir este registro.");
+    if (t === "eleicoes") this.db.eleicao_votos = this.db.eleicao_votos.filter((v) => v.eleicao_id !== id);
     if (t === "tipos_afastamento" && this.db.afastamentos.some((a) => a.tipo_id === id)) {
       throw new Error("Registro em uso por outros dados; não pode ser excluído.");
     }
@@ -581,6 +658,139 @@ class DemoBackend implements Backend {
     this.garantirAdmin(id);
     this.db.usuarios = this.db.usuarios.filter((x) => x.id !== id);
     this.gravar();
+  }
+
+  // ---- Eleição do PM Padrão (espelha t_eleicao_valida / eleicao_* do banco) ----
+  private categoria(postoId: string | null | undefined) {
+    const g = this.db.postos_graduacoes.find((x) => x.id === postoId);
+    return !g || g.civil ? null : g.peso < 70 ? "oficial" : "praca";
+  }
+  private validarEleicao(e: Eleicao, anterior: Eleicao | null): Eleicao {
+    if (anterior && (anterior.modo !== e.modo || anterior.categoria !== e.categoria)) throw new Error("Modo e categoria da eleição não podem ser alterados");
+    if (anterior && (e.resultado !== anterior.resultado || e.total_votos !== anterior.total_votos)) {
+      e.resultado = anterior.resultado; e.total_votos = anterior.total_votos; e.votos_vencedor = anterior.votos_vencedor;
+    }
+    const outra = this.db.eleicoes.find((x) => x.id !== e.id && x.periodo === e.periodo && (x.mes ?? 0) === (e.mes ?? 0) && x.ano === e.ano && x.categoria === e.categoria);
+    if (outra) throw new Error("Registro duplicado: já existe eleição para este período e categoria.");
+    if (!anterior || JSON.stringify(anterior.candidatos) !== JSON.stringify(e.candidatos)) {
+      if (anterior && this.db.eleicao_votos.some((v) => v.eleicao_id === e.id)) throw new Error("A votação já recebeu votos: os candidatos não podem ser alterados");
+      const vistos = new Set<string>();
+      const cand = (e.candidatos ?? []).filter((c) => !vistos.has(c.policial_id) && vistos.add(c.policial_id));
+      e.candidatos = cand.flatMap((c) => {
+        const p = this.db.policiais.find((x) => x.id === c.policial_id && x.situacao_cadastro === "aprovado");
+        if (!p || this.categoria(p.posto_id) !== e.categoria) return [];
+        return [{ policial_id: p.id, posto: this.db.postos_graduacoes.find((g) => g.id === p.posto_id)?.sigla ?? null, nome: p.nome_completo,
+          nome_guerra: p.nome_guerra, matricula: p.matricula, motivo: c.motivo?.trim() || null }];
+      });
+      if (e.candidatos.length !== cand.length) throw new Error(`Há indicado(s) fora da categoria (${e.categoria === "oficial" ? "Oficiais" : "Praças"}) ou fora do efetivo aprovado da unidade`);
+      if (e.modo === "votacao" && cand.length < 3) throw new Error("Indique pelo menos 3 nomes para a votação");
+    }
+    if (!e.vencedor_id) Object.assign(e, { vencedor_nome: null, vencedor_posto: null, vencedor_matricula: null });
+    else if (!anterior || anterior.vencedor_id !== e.vencedor_id) {
+      const p = this.db.policiais.find((x) => x.id === e.vencedor_id);
+      if (!p || this.categoria(p.posto_id) !== e.categoria) throw new Error("O eleito precisa ser da categoria da eleição");
+      if (e.modo === "votacao" && !e.candidatos.some((c) => c.policial_id === p.id)) throw new Error("O eleito precisa estar entre os indicados");
+      Object.assign(e, { vencedor_nome: p.nome_completo, vencedor_posto: this.db.postos_graduacoes.find((g) => g.id === p.posto_id)?.sigla ?? null,
+        vencedor_matricula: p.matricula });
+    }
+    if (e.modo === "designacao") {
+      if (!e.vencedor_id) throw new Error("Informe o policial designado");
+      e.status = "encerrada"; e.encerrada_em ??= new Date().toISOString();
+    }
+    return e;
+  }
+  async eleicaoInfo(token: string): Promise<EleicaoPublica | null> {
+    await this.pronto;
+    const e = this.db.eleicoes.find((x) => x.token === token && x.modo === "votacao");
+    if (!e) return null;
+    const o = this.db.opm;
+    return structuredClone({
+      opm: { sistema_sigla: o.sistema_sigla, nome_oficial: o.nome_oficial, sigla: o.sigla, cpr: o.cpr, logo_url: o.logo_url, instituicao: o.instituicao },
+      eleicao: { periodo: e.periodo, mes: e.mes, ano: e.ano, categoria: e.categoria, fecha_em: e.fecha_em,
+        aberta: e.status === "aberta" && (!e.fecha_em || new Date(e.fecha_em) > new Date()) },
+      candidatos: e.candidatos.map((c) => ({ policial_id: c.policial_id, posto: c.posto ?? null, nome: c.nome ?? "", nome_guerra: c.nome_guerra ?? null,
+        motivo: c.motivo ?? null, foto: this.db.policiais.find((p) => p.id === c.policial_id)?.foto_url ?? null })),
+      vencedor: e.status === "encerrada" && e.vencedor_id ? { posto: e.vencedor_posto, nome: e.vencedor_nome ?? "" } : null,
+    });
+  }
+  async eleicaoVotar(token: string, matricula: string, cpf: string, candidatoId: string) {
+    const info = await this.eleicaoInfo(token);
+    const e = this.db.eleicoes.find((x) => x.token === token && x.modo === "votacao");
+    if (!info || !e) throw new Error("Votação não encontrada");
+    if (!info.eleicao.aberta) throw new Error("Esta votação está encerrada");
+    const p = this.db.policiais.find((x) => x.matricula === matricula.trim() && soDigitos(x.cpf) === soDigitos(cpf) && x.situacao_cadastro === "aprovado");
+    if (!p) throw new Error("Matrícula e CPF não conferem com o Pecúlio da unidade");
+    if (!this.categoria(p.posto_id)) throw new Error("Somente policiais militares do efetivo votam");
+    if (!e.candidatos.some((c) => c.policial_id === candidatoId)) throw new Error("Candidato inválido");
+    if (candidatoId === p.id) throw new Error("Não é permitido votar em si mesmo");
+    if (this.db.eleicao_votos.some((v) => v.eleicao_id === e.id && v.eleitor_id === p.id)) throw new Error("Seu voto já foi registrado nesta eleição");
+    const agora = new Date();
+    this.db.eleicao_votos.push({ eleicao_id: e.id, eleitor_id: p.id, candidato_id: candidatoId, votado_em: agora.toISOString() });
+    this.gravar();
+    return `${agora.toLocaleDateString("pt-BR")} às ${agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  async eleicaoApuracao(id: string): Promise<Apuracao | null> {
+    if (!pode(this.perfilAtual(), "comando")) throw new Error("Sem permissão");
+    const votos: Record<string, number> = {};
+    const lista = this.db.eleicao_votos.filter((v) => v.eleicao_id === id);
+    lista.forEach((v) => { votos[v.candidato_id] = (votos[v.candidato_id] ?? 0) + 1; });
+    return { total: lista.length, votos,
+      eleitores: this.db.policiais.filter((p) => p.situacao_cadastro === "aprovado" && this.categoria(p.posto_id)).length };
+  }
+  async eleicaoEncerrar(id: string, vencedorId?: string | null): Promise<ResultadoEncerramento> {
+    const ap = await this.eleicaoApuracao(id);
+    const e = this.db.eleicoes.find((x) => x.id === id);
+    if (!e || !ap || e.modo !== "votacao") throw new Error("Votação não encontrada");
+    const r = e.candidatos.map((c) => ({ policial_id: c.policial_id, votos: ap.votos[c.policial_id] ?? 0 })).sort((a, b) => b.votos - a.votos);
+    const max = r[0]?.votos ?? 0, top = r.filter((x) => x.votos === max).map((x) => x.policial_id);
+    let venc = vencedorId ?? null;
+    if (venc && max > 0 && !top.includes(venc)) throw new Error("O desempate só pode escolher entre os mais votados");
+    if (!venc && max > 0 && top.length === 1) venc = top[0];
+    const p = venc ? this.db.policiais.find((x) => x.id === venc) : null;
+    Object.assign(e, { status: "encerrada", encerrada_em: new Date().toISOString(), resultado: r, total_votos: ap.total, vencedor_id: venc,
+      votos_vencedor: venc ? r.find((x) => x.policial_id === venc)!.votos : null,
+      vencedor_nome: p?.nome_completo ?? null, vencedor_matricula: p?.matricula ?? null,
+      vencedor_posto: p ? this.db.postos_graduacoes.find((g) => g.id === p.posto_id)?.sigla ?? null : null });
+    this.gravar();
+    return { empate: !venc && max > 0, sem_votos: max === 0, mais_votados: top, total: ap.total };
+  }
+  async urlsFotosPublicas(caminhos: string[]) {
+    return Object.fromEntries(caminhos.filter(Boolean).map((c) => [c, c]));
+  }
+  // ---- Arquivo de documentos (IndexedDB) ----
+  async enviarArquivo(caminho: string, arquivo: Blob) {
+    const completo = `${this.db.opm.id}/${caminho}`;
+    await idbGravar(completo, arquivo);
+    return completo;
+  }
+  async baixarArquivo(caminhoCompleto: string) {
+    const b = await idbLer(caminhoCompleto);
+    if (!b) throw new Error("Arquivo não encontrado no armazenamento.");
+    return b;
+  }
+  async anexarArquivoDocumento(numero: string, caminhoCompleto: string, nome: string, tamanho: number) {
+    const d = this.db.documentos_emitidos.find((x) => x.numero_controle === numero);
+    if (d) Object.assign(d, { arquivo_path: caminhoCompleto, arquivo_nome: nome, tamanho_bytes: tamanho });
+    this.gravar();
+  }
+  async importarDocumento(doc: Partial<DocumentoEmitido>) {
+    if (this.perfilAtual() !== "admin") throw new Error("Apenas o Administrador restaura backups");
+    const num = doc.numero_controle ?? "";
+    if (!/^\d{1,6}\/\d{4}$/.test(num)) throw new Error(`Número de controle inválido: ${num}`);
+    const ex = this.db.documentos_emitidos.find((x) => x.numero_controle === num);
+    if (ex) {
+      ex.arquivo_path ??= doc.arquivo_path ?? null; ex.arquivo_nome ??= doc.arquivo_nome ?? null; ex.tamanho_bytes ??= doc.tamanho_bytes ?? null;
+      this.gravar();
+      return false;
+    }
+    this.db.documentos_emitidos.push({ id: uid(), numero_controle: num, tipo: doc.tipo ?? "OUTROS", titulo: doc.titulo ?? "Documento restaurado",
+      formato: doc.formato ?? "pdf", emitido_em: doc.emitido_em ?? new Date().toISOString(),
+      policial_id: this.db.policiais.some((p) => p.id === doc.policial_id) ? doc.policial_id! : null,
+      arquivo_path: doc.arquivo_path ?? null, arquivo_nome: doc.arquivo_nome ?? null, tamanho_bytes: doc.tamanho_bytes ?? null });
+    const [n, ano] = num.split("/").map(Number);
+    this.db.numeracao[ano] = Math.max(this.db.numeracao[ano] ?? 0, n);
+    this.gravar();
+    return true;
   }
 
   // ---- Modo TV (espelha public.tv_painel) ----

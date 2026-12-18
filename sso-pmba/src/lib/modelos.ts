@@ -114,3 +114,39 @@ export function valoresVariaveis(d: DadosVariaveis): Record<string, string> {
 export function aplicarVariaveis(texto: string, valores: Record<string, string>): string {
   return texto.replace(/\{\{\s*([A-Z_]+)\s*\}\}/g, (m, k) => (k in valores ? valores[k] : m));
 }
+
+// ---------------------------------------------------------------------
+// ELOGIOS
+// ---------------------------------------------------------------------
+export const VARIAVEIS_ELOGIO: { chave: string; descricao: string }[] = [
+  { chave: "MOTIVO", descricao: "Motivo/fato elogiado" },
+  { chave: "NATUREZA_ELOGIO", descricao: "Natureza (Elogio Individual, Coletivo, Referência Elogiosa…)" },
+  { chave: "DATA_ELOGIO", descricao: "Data do elogio por extenso" },
+  { chave: "LISTA_POLICIAIS", descricao: "Relação dos elogiados (elogio coletivo)" },
+  { chave: "NUMERO_DOCUMENTO", descricao: "Número de controle do documento" },
+];
+
+export const NATUREZAS_ELOGIO = ["Elogio Individual", "Elogio Coletivo", "Referência Elogiosa", "Louvor", "Moção de Reconhecimento"];
+
+export const MODELOS_ELOGIO: { codigo: string; titulo: string; corpo: string }[] = [
+  {
+    codigo: "ELOGIO",
+    titulo: "ELOGIO INDIVIDUAL",
+    corpo:
+      "O Comandante da {{UNIDADE}} ({{SIGLA_UNIDADE}}), no uso das atribuições que lhe são conferidas, RESOLVE ELOGIAR o(a) " +
+      "{{POSTO_GRAD}} {{NOME_COMPLETO}}, matrícula nº {{MATRICULA}}, pelo seguinte motivo:\n\n{{MOTIVO}}\n\n" +
+      "Tal conduta revela elevado senso de dever, dedicação e profissionalismo, dignifica a Polícia Militar da Bahia e serve de " +
+      "exemplo aos seus pares, devendo o presente elogio ser publicado em Boletim Interno e transcrito nos assentamentos funcionais do(a) elogiado(a).",
+  },
+  {
+    codigo: "ELOGIO_COLETIVO",
+    titulo: "ELOGIO COLETIVO",
+    corpo:
+      "O Comandante da {{UNIDADE}} ({{SIGLA_UNIDADE}}), no uso das atribuições que lhe são conferidas, RESOLVE ELOGIAR COLETIVAMENTE " +
+      "os policiais militares abaixo relacionados:\n\n{{LISTA_POLICIAIS}}\n\npelo seguinte motivo:\n\n{{MOTIVO}}\n\n" +
+      "A atuação conjunta demonstrou espírito de corpo, disciplina e eficiência, dignificando a Polícia Militar da Bahia, devendo o " +
+      "presente elogio ser publicado em Boletim Interno e transcrito nos assentamentos funcionais dos elogiados.",
+  },
+];
+
+export const ehModeloElogio = (codigo: string) => codigo.startsWith("ELOGIO");

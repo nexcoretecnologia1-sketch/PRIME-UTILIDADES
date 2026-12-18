@@ -182,6 +182,7 @@ export interface ModeloDocumento {
   codigo: string;
   titulo: string;
   corpo: string;
+  arquivo_path?: string | null;   // modelo Word (.docx) anexado
 }
 
 export interface DocumentoEmitido {
@@ -192,7 +193,69 @@ export interface DocumentoEmitido {
   formato: "pdf" | "xlsx" | "docx";
   policial_id: string | null;
   emitido_em: string;
+  arquivo_path?: string | null;
+  arquivo_nome?: string | null;
+  tamanho_bytes?: number | null;
 }
+
+export type CategoriaPM = "oficial" | "praca";
+
+export interface CandidatoEleicao {
+  policial_id: string;
+  posto?: string | null;
+  nome?: string;
+  nome_guerra?: string | null;
+  matricula?: string;
+  motivo?: string | null;
+}
+
+export interface Eleicao {
+  id: string;
+  opm_id?: string;
+  periodo: "mes" | "ano";
+  mes: number | null;
+  ano: number;
+  categoria: CategoriaPM;
+  modo: "votacao" | "designacao";
+  status: "aberta" | "encerrada";
+  token: string;
+  candidatos: CandidatoEleicao[];
+  resultado: { policial_id: string; votos: number }[] | null;
+  fecha_em: string | null;
+  vencedor_id: string | null;
+  vencedor_nome: string | null;
+  vencedor_posto: string | null;
+  vencedor_matricula: string | null;
+  votos_vencedor: number | null;
+  total_votos: number;
+  justificativa: string | null;
+  created_at?: string;
+  encerrada_em: string | null;
+}
+
+export interface Elogio {
+  id: string;
+  opm_id?: string;
+  tipo: "individual" | "coletivo";
+  natureza: string;
+  policiais: string[];
+  nomes: string | null;
+  motivo: string;
+  data: string;
+  modelo_codigo: string | null;
+  numeros: string | null;
+  created_at?: string;
+}
+
+export interface EleicaoPublica {
+  opm: { sistema_sigla: string; nome_oficial: string; sigla: string | null; cpr: string | null; logo_url: string | null; instituicao: string | null };
+  eleicao: { periodo: "mes" | "ano"; mes: number | null; ano: number; categoria: CategoriaPM; fecha_em: string | null; aberta: boolean };
+  candidatos: { policial_id: string; posto: string | null; nome: string; nome_guerra: string | null; motivo: string | null; foto: string | null }[];
+  vencedor: { posto: string | null; nome: string } | null;
+}
+
+export interface Apuracao { total: number; eleitores: number; votos: Record<string, number> }
+export interface ResultadoEncerramento { empate: boolean; sem_votos: boolean; mais_votados: string[]; total: number }
 
 export interface Sessao {
   userId: string;
@@ -246,6 +309,8 @@ export interface Tabelas {
   entregas_itens: EntregaItem;
   modelos_documentos: ModeloDocumento;
   documentos_emitidos: DocumentoEmitido;
+  eleicoes: Eleicao;
+  elogios: Elogio;
 }
 export type TableName = keyof Tabelas;
 

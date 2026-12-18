@@ -4,7 +4,7 @@ import { useApp, type Formato } from "@/context/AppData";
 import type { ModeloDocumento } from "@/lib/types";
 import { Abas, AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Selecao, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
-import { aplicarVariaveis, MODELOS_PADRAO, valoresVariaveis, VARIAVEIS } from "@/lib/modelos";
+import { aplicarVariaveis, ehModeloElogio, MODELOS_PADRAO, valoresVariaveis, VARIAVEIS } from "@/lib/modelos";
 import { normalizar, tempoEntre } from "@/lib/format";
 
 type Aba = "emitir" | "modelos";
@@ -28,7 +28,8 @@ function Emitir() {
   const { efetivo, mp, modelos_documentos, setoresMap, status, opm, ferias, afastamentos, tiposMap, emitir } = app;
   const [busca, setBusca] = useState("");
   const [pid, setPid] = useState("");
-  const [mid, setMid] = useState(modelos_documentos[0]?.id ?? "");
+  const modelos = modelos_documentos.filter((m) => !ehModeloElogio(m.codigo));
+  const [mid, setMid] = useState(modelos[0]?.id ?? "");
   const pol = efetivo.find((p) => p.id === pid);
   const modelo = modelos_documentos.find((m) => m.id === mid);
   const opcoes = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${p.matricula}`).includes(normalizar(busca))));
@@ -65,7 +66,7 @@ function Emitir() {
           ))}
         </div>
         <Campo rotulo="Tipo de documento" className="mt-4">
-          <Selecao value={mid} onChange={(e) => setMid(e.target.value)}>{modelos_documentos.map((m) => <option key={m.id} value={m.id}>{m.titulo}</option>)}</Selecao>
+          <Selecao value={mid} onChange={(e) => setMid(e.target.value)}>{modelos.map((m) => <option key={m.id} value={m.id}>{m.titulo}</option>)}</Selecao>
         </Campo>
         {t && (
           <div className="mt-4 rounded-xl bg-storm-dark p-4 text-white">
@@ -95,7 +96,8 @@ function Emitir() {
 }
 
 function Modelos() {
-  const { modelos_documentos, salvar, excluir, toast, pode } = useApp();
+  const { modelos_documentos: todos, salvar, excluir, toast, pode } = useApp();
+  const modelos_documentos = todos.filter((m) => !ehModeloElogio(m.codigo));
   const [atual, setAtual] = useState<Partial<ModeloDocumento> | null>(modelos_documentos[0] ?? null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const inserir = (chave: string) => {

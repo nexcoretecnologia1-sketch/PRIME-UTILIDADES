@@ -154,9 +154,9 @@ export function Vazio({ icone, titulo, texto, acao }: { icone: ReactNode; titulo
 
 export function Foto({ url, nome, tamanho = "size-10" }: { url: string | null; nome?: string; tamanho?: string }) {
   return url ? (
-    <img src={url} alt={nome ? `Foto de ${nome}` : "Foto"} className={cx("aspect-[3/4] h-auto rounded-md object-cover ring-1 ring-caqui-200", tamanho.replace("size-", "w-"))} />
+    <img src={url} alt={nome ? `Foto de ${nome}` : "Foto"} className={cx("aspect-[3/4] h-auto shrink-0 rounded-md object-cover ring-1 ring-caqui-200", tamanho.replace("size-", "w-"))} />
   ) : (
-    <div className={cx("grid aspect-[3/4] place-items-center rounded-md bg-caqui-50 text-caqui-claro ring-1 ring-caqui-100", tamanho.replace("size-", "w-"))}>
+    <div className={cx("grid aspect-[3/4] shrink-0 place-items-center rounded-md bg-caqui-50 text-caqui-claro ring-1 ring-caqui-100", tamanho.replace("size-", "w-"))}>
       <UserRound className="size-1/2" />
     </div>
   );
