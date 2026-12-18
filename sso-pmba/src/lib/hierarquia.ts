@@ -67,7 +67,7 @@ export function ordenarPor<T>(lista: T[], getPol: (x: T) => Policial | undefined
 }
 
 /** Normaliza texto de posto vindo de planilhas: "1 SGT", "1º Sgt PM", "SD 1 CL" etc. */
-function chavePosto(s: string): string {
+export function chavePosto(s: string): string {
   return normalizar(s)
     .replace(/[º°ª]/g, "")
     .replace(/\bPM\b/g, "")
@@ -80,6 +80,7 @@ function chavePosto(s: string): string {
     .replace(/\bTENENTE\b/g, "TEN")
     .replace(/\bASPIRANTE\b/g, "ASP")
     .replace(/\bSUBTENENTE\b/g, "ST")
+    .replace(/\bSUBTEN\b/g, "ST")
     .replace(/\bSARGENTO\b/g, "SGT")
     .replace(/\bCABO\b/g, "CB")
     .replace(/\bSOLDADO\b/g, "SD")

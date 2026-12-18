@@ -24,6 +24,7 @@ export interface DemoDB {
   eleicoes: import("./types").Eleicao[];
   eleicao_votos: { eleicao_id: string; eleitor_id: string; candidato_id: string; votado_em: string }[];
   elogios: import("./types").Elogio[];
+  inscricoes_cursos: import("./types").InscricaoCurso[];
 }
 
 const NOMES = ["CARLOS", "ANA", "JOSÉ", "MARIA", "PAULO", "JULIANA", "RAFAEL", "FERNANDA", "MARCOS", "PATRÍCIA",
@@ -186,7 +187,7 @@ export function criarDemo(): DemoDB {
     modelos_documentos: MODELOS_PADRAO.map((m) => ({ ...m, id: uid(), opm_id: opmId })),
     documentos_emitidos: [], pins: {}, numeracao: {},
     usuarios: usuariosDemo(opmId), convites: [],
-    eleicoes: [], eleicao_votos: [], elogios: [],
+    eleicoes: [], eleicao_votos: [], elogios: [], inscricoes_cursos: [],
   };
 }
 

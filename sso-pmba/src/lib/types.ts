@@ -102,6 +102,41 @@ export interface Policial {
   situacao_cadastro: SituacaoCadastro;
   origem: "rh" | "portal" | "importacao";
   observacoes: string | null;
+  /** Dados do Mapa de Efetivo mensal e da ficha de inscrição em cursos */
+  sexo?: "M" | "F" | null;
+  quadro?: string | null;
+  condicao_saude?: CondicaoSaude | null;
+  escala?: Escala | null;
+  transferencia?: "Regularizada" | "Pendente" | null;
+  comportamento?: Comportamento | null;
+  plano_saude?: string | null;
+  plano_saude_numero?: string | null;
+  doc_identidade_path?: string | null;
+  doc_cnh_path?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type CondicaoSaude = "Apto" | "Restrição operacional" | "Inapto";
+export type Escala = "Administrativa" | "Operacional" | "Apoio operacional" | "Afastado";
+export type Comportamento = "Excepcional" | "Ótimo" | "Bom" | "Insuficiente" | "Mau";
+export const QUADROS = ["QOPM", "QOAPM", "QOEPM", "QETAPM", "QPPM", "QPMP-0", "QPEPM"] as const;
+export const CONDICOES: CondicaoSaude[] = ["Apto", "Restrição operacional", "Inapto"];
+export const ESCALAS: Escala[] = ["Administrativa", "Operacional", "Apoio operacional", "Afastado"];
+export const COMPORTAMENTOS: Comportamento[] = ["Excepcional", "Ótimo", "Bom", "Insuficiente", "Mau"];
+
+/** Inscrição de policial em curso (ficha Anexo IV + certidão do Comandante) */
+export interface InscricaoCurso {
+  id: string;
+  opm_id?: string;
+  policial_id: string;
+  curso: string;
+  edital: string | null;
+  edital_item: string | null;
+  data: string;
+  respostas: Record<string, unknown>;
+  numero_formulario: string | null;
+  numero_certidao: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -311,6 +346,7 @@ export interface Tabelas {
   documentos_emitidos: DocumentoEmitido;
   eleicoes: Eleicao;
   elogios: Elogio;
+  inscricoes_cursos: InscricaoCurso;
 }
 export type TableName = keyof Tabelas;
 

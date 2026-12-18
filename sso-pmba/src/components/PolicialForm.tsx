@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { Camera, CarFront, IdCard, KeyRound, MapPin, Medal, Save, Trash2, UserRound } from "lucide-react";
+import { Camera, CarFront, ClipboardList, IdCard, KeyRound, MapPin, Medal, Save, Trash2, UserRound } from "lucide-react";
 import { useApp } from "@/context/AppData";
-import type { CnhCategoria, Policial } from "@/lib/types";
+import { COMPORTAMENTOS, CONDICOES, ESCALAS, QUADROS, type CnhCategoria, type Policial } from "@/lib/types";
+import { DocumentosPM } from "./DocumentosPM";
 import { backend } from "@/lib/backend";
 import { foto3x4 } from "@/lib/imagem";
 import { cpfValido, diffDias, fmtCPF, hojeISO, mascaraCPF, mascaraTelefone, soDigitos, tempoServicoCurto } from "@/lib/format";
@@ -18,7 +19,7 @@ export function novoPolicial(): Partial<Policial> {
   };
 }
 
-type Aba = "pessoal" | "contato" | "lotacao" | "gratificacoes" | "assinatura";
+type Aba = "pessoal" | "contato" | "lotacao" | "situacao" | "gratificacoes" | "assinatura";
 
 export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial> | null; aoFechar: () => void }) {
   const { postos_graduacoes, setores, opm, efetivo, mp, salvar, excluir, toast, fotoUrl, status, pode } = useApp();
@@ -132,6 +133,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
         { id: "pessoal", rotulo: "Dados pessoais e funcionais", icone: <UserRound className="size-4" /> },
         { id: "contato", rotulo: "Endereço e contato", icone: <MapPin className="size-4" /> },
         { id: "lotacao", rotulo: "Lotação e CNH", icone: <CarFront className="size-4" /> },
+        { id: "situacao", rotulo: "Mapa de efetivo e documentos", icone: <ClipboardList className="size-4" /> },
         ...(civil ? [] : [{ id: "gratificacoes" as const, rotulo: "CET e Substituição", icone: <Medal className="size-4" /> }]),
         { id: "assinatura", rotulo: "Assinatura (PIN)", icone: <KeyRound className="size-4" /> },
       ]} />
@@ -215,6 +217,47 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
             dica={cnhDias !== null && cnhDias >= 0 && cnhDias <= 60 ? `Atenção: vence em ${cnhDias} dia(s)` : undefined}>
             <Entrada type="date" value={p.cnh_validade ?? ""} onChange={(e) => set("cnh_validade", e.target.value || null)} />
           </Campo>
+        </div>
+      )}
+
+      {aba === "situacao" && (
+        <div className="grid gap-4 sm:grid-cols-6">
+          <p className="text-xs text-caqui-claro sm:col-span-6">Usados no <strong>Mapa de Efetivo mensal</strong> e na <strong>ficha de inscrição em cursos</strong>.</p>
+          <Campo rotulo="Sexo" className="sm:col-span-2">
+            <Selecao value={p.sexo ?? ""} onChange={(e) => set("sexo", (e.target.value || null) as Policial["sexo"])}>
+              <option value="">—</option><option value="M">Masculino (M)</option><option value="F">Feminino (F)</option>
+            </Selecao>
+          </Campo>
+          <Campo rotulo="Quadro" className="sm:col-span-2" dica="Em branco: QOPM (oficial) ou QPPM (praça)">
+            <Entrada list="lista-quadros" value={p.quadro ?? ""} onChange={(e) => set("quadro", e.target.value.toUpperCase() || null)} />
+            <datalist id="lista-quadros">{QUADROS.map((q) => <option key={q} value={q} />)}</datalist>
+          </Campo>
+          <Campo rotulo="Comportamento" className="sm:col-span-2">
+            <Selecao value={p.comportamento ?? ""} onChange={(e) => set("comportamento", (e.target.value || null) as Policial["comportamento"])}>
+              <option value="">—</option>{COMPORTAMENTOS.map((c) => <option key={c}>{c}</option>)}
+            </Selecao>
+          </Campo>
+          <Campo rotulo="Condição de saúde" className="sm:col-span-2">
+            <Selecao value={p.condicao_saude ?? ""} onChange={(e) => set("condicao_saude", (e.target.value || null) as Policial["condicao_saude"])}>
+              <option value="">Apto (padrão)</option>{CONDICOES.map((c) => <option key={c}>{c}</option>)}
+            </Selecao>
+          </Campo>
+          <Campo rotulo="Escala" className="sm:col-span-2">
+            <Selecao value={p.escala ?? ""} onChange={(e) => set("escala", (e.target.value || null) as Policial["escala"])}>
+              <option value="">—</option>{ESCALAS.map((c) => <option key={c}>{c}</option>)}
+            </Selecao>
+          </Campo>
+          <Campo rotulo="Transferência" className="sm:col-span-2">
+            <Selecao value={p.transferencia ?? ""} onChange={(e) => set("transferencia", (e.target.value || null) as Policial["transferencia"])}>
+              <option value="">Regularizada (padrão)</option><option>Regularizada</option><option>Pendente</option>
+            </Selecao>
+          </Campo>
+          <Campo rotulo="Plano de saúde" className="sm:col-span-3"><Entrada value={p.plano_saude ?? ""} placeholder="Ex.: PLANSERV" onChange={(e) => set("plano_saude", e.target.value || null)} /></Campo>
+          <Campo rotulo="Nº do plano de saúde" className="sm:col-span-3"><Entrada value={p.plano_saude_numero ?? ""} onChange={(e) => set("plano_saude_numero", e.target.value || null)} /></Campo>
+          <div className="sm:col-span-6">
+            {editando ? <DocumentosPM policial={p as Policial} aoAlterar={(patch) => setP((x) => ({ ...x, ...patch }))} />
+              : <p className="text-xs text-caqui-claro">Salve o cadastro para anexar a Identidade Funcional e a CNH.</p>}
+          </div>
         </div>
       )}
 

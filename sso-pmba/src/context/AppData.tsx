@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { backend } from "@/lib/backend";
 import type {
-  Afastamento, DocumentoEmitido, Eleicao, Elogio, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
+  Afastamento, DocumentoEmitido, Eleicao, Elogio, InscricaoCurso, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
   Sessao, Setor, TableName, Tabelas, TipoAfastamento,
 } from "@/lib/types";
 import { mapaPostos, ordenarEfetivo, type MapaPostos } from "@/lib/hierarquia";
@@ -23,9 +23,10 @@ type Dados = {
   documentos_emitidos: DocumentoEmitido[];
   eleicoes: Eleicao[];
   elogios: Elogio[];
+  inscricoes_cursos: InscricaoCurso[];
 };
 const TABELAS = ["postos_graduacoes", "setores", "tipos_afastamento", "policiais", "ferias", "afastamentos",
-  "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos", "eleicoes", "elogios"] as const;
+  "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos", "eleicoes", "elogios", "inscricoes_cursos"] as const;
 
 const VAZIO: Dados = Object.fromEntries(TABELAS.map((t) => [t, []])) as unknown as Dados;
 
@@ -48,6 +49,8 @@ export interface PedidoEmissao {
 
 /** Pasta do arquivo de documentos por tipo */
 export function categoriaDoc(tipo: string): string {
+  if (tipo.startsWith("CURSO_")) return "Inscrições em Cursos";
+  if (tipo === "MAPA_EFETIVO") return "Mapa de Efetivo";
   if (tipo.startsWith("CERTIDAO")) return "Certidões e Declarações";
   if (tipo.startsWith("MAPA")) return "Mapas CET / Substituição";
   return ({ PECULIO: "Pecúlio", FERIAS: "Férias", ANIVERSARIANTES: "Aniversariantes", ENTREGA: "Protocolo e Entregas",
@@ -177,7 +180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const excluir = useCallback(async (t: TableName, id: string) => {
     await backend.excluir(t, id);
     const dep: Partial<Record<TableName, TableName[]>> = {
-      policiais: ["ferias", "afastamentos", "entregas_itens"], entregas_lotes: ["entregas_itens"],
+      policiais: ["ferias", "afastamentos", "entregas_itens", "inscricoes_cursos"], entregas_lotes: ["entregas_itens"],
       afastamentos: ["policiais"], ferias: ["policiais"],
     };
     await recarregar(t, ...(dep[t] ?? []));

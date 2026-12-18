@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { CheckCircle2, Download, FileSpreadsheet, FileUp, TriangleAlert } from "lucide-react";
 import { useApp } from "@/context/AppData";
-import type { Policial } from "@/lib/types";
+import { COMPORTAMENTOS, CONDICOES, ESCALAS, type Policial } from "@/lib/types";
 import { Botao, Cabecalho, Cartao, Selecao, Selo, Vazio, cx } from "@/components/ui";
 import { backend } from "@/lib/backend";
 import { encontrarPosto, ordenarEfetivo } from "@/lib/hierarquia";
@@ -11,14 +11,14 @@ import { baixar } from "@/lib/imagem";
 
 type Campo = keyof Policial | "posto" | "setor" | "ignorar";
 const CAMPOS: { k: Campo; rotulo: string; sinonimos: string[]; obrig?: boolean }[] = [
-  { k: "posto", rotulo: "Posto/Graduação", sinonimos: ["POSTO", "GRAD", "POSTO/GRAD", "POSTO GRADUACAO", "PG"], obrig: true },
+  { k: "posto", rotulo: "Posto/Graduação", sinonimos: ["POSTO", "GRAD", "POSTO/GRAD", "POSTO GRADUACAO", "PG", "GH"], obrig: true },
   { k: "nome_completo", rotulo: "Nome completo", sinonimos: ["NOME", "NOME COMPLETO"], obrig: true },
   { k: "nome_guerra", rotulo: "Nome de guerra", sinonimos: ["GUERRA", "NOME DE GUERRA", "NOME GUERRA"] },
   { k: "matricula", rotulo: "Matrícula", sinonimos: ["MATRICULA", "MAT", "MAT."], obrig: true },
-  { k: "cpf", rotulo: "CPF", sinonimos: ["CPF"], obrig: true },
+  { k: "cpf", rotulo: "CPF", sinonimos: ["CPF"] },
   { k: "rg", rotulo: "RG", sinonimos: ["RG", "IDENTIDADE"] },
   { k: "data_nascimento", rotulo: "Data de nascimento", sinonimos: ["NASCIMENTO", "DATA NASCIMENTO", "DT NASC", "NASC"] },
-  { k: "data_admissao", rotulo: "Data de admissão", sinonimos: ["ADMISSAO", "DATA ADMISSAO", "INCLUSAO", "DATA INCLUSAO", "DT ADM"] },
+  { k: "data_admissao", rotulo: "Data de admissão", sinonimos: ["ADMISSAO", "DATA ADMISSAO", "INCLUSAO", "DATA INCLUSAO", "DT ADM", "DT PRACA", "DATA PRACA", "DATA DE PRACA"] },
   { k: "telefone", rotulo: "Telefone", sinonimos: ["TELEFONE", "CELULAR", "WHATSAPP", "FONE"] },
   { k: "email", rotulo: "E-mail", sinonimos: ["EMAIL", "E-MAIL"] },
   { k: "tipo_sanguineo", rotulo: "Tipo sanguíneo", sinonimos: ["TIPO SANGUINEO", "SANGUE", "FATOR RH", "TS"] },
@@ -29,7 +29,20 @@ const CAMPOS: { k: Campo; rotulo: string; sinonimos: string[]; obrig?: boolean }
   { k: "cnh_numero", rotulo: "CNH nº", sinonimos: ["CNH", "REGISTRO CNH", "N CNH"] },
   { k: "cnh_categoria", rotulo: "Categoria CNH", sinonimos: ["CATEGORIA", "CAT CNH", "CATEGORIA CNH"] },
   { k: "cnh_validade", rotulo: "Validade CNH", sinonimos: ["VALIDADE CNH", "VALIDADE", "VENC CNH"] },
+  { k: "sexo", rotulo: "Sexo", sinonimos: ["SEXO"] },
+  { k: "quadro", rotulo: "Quadro", sinonimos: ["QUADRO"] },
+  { k: "condicao_saude", rotulo: "Condição (saúde)", sinonimos: ["CONDICAO", "CONDICAO SAUDE"] },
+  { k: "escala", rotulo: "Escala", sinonimos: ["ESCALA"] },
+  { k: "transferencia", rotulo: "Transferência", sinonimos: ["TRANSFERENCIA"] },
+  { k: "comportamento", rotulo: "Comportamento", sinonimos: ["COMPORTAMENTO"] },
+  { k: "plano_saude", rotulo: "Plano de saúde", sinonimos: ["PLANO DE SAUDE", "PLANO SAUDE"] },
 ];
+
+/** Valor de lista (ex.: "restrição operacional" -> "Restrição operacional"); desconhecido = undefined */
+function daLista<T extends string>(v: unknown, lista: readonly T[]): T | undefined {
+  const n = normalizar(String(v));
+  return lista.find((x) => normalizar(x) === n);
+}
 
 function dataPlanilha(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
@@ -66,35 +79,69 @@ export default function Importacao() {
     setArquivo(f.name); setLinhas(dados); setColunas(cols); setMapa(auto);
   };
 
-  const convertidos = useMemo(() => linhas.map((l) => {
-    const p: Partial<Policial> & { _erros: string[]; _postoTexto?: string } = { _erros: [], situacao_cadastro: "aprovado", origem: "importacao", status_funcional: "Ativo", recebe_cet: false, recebe_substituicao: false };
+  const porMatricula = useMemo(() => new Map(efetivo.map((p) => [p.matricula, p])), [efetivo]);
+  const convertidos = useMemo(() => linhas.map((l, idx) => {
+    const p: Partial<Policial> & { _erros: string[]; _avisos: string[]; _postoTexto?: string; _linha?: number } = { _erros: [], _avisos: [] };
     for (const [col, campo] of Object.entries(mapa)) {
       const v = l[col];
-      if (campo === "ignorar" || v === "" || v === undefined) continue;
-      if (campo === "posto") { p._postoTexto = String(v); p.posto_id = encontrarPosto(String(v), postos_graduacoes)?.id ?? null; }
-      else if (campo === "setor") p.setor_id = setores.find((s) => normalizar(s.nome) === normalizar(String(v)))?.id ?? null;
+      if (campo === "ignorar" || v === "" || v === undefined || v === null) continue;
+      const txt = String(v).trim();
+      if (campo === "posto") {
+        p._postoTexto = txt; p.posto_id = encontrarPosto(txt, postos_graduacoes)?.id ?? null;
+        if (/\bRR\b/i.test(txt)) p.status_funcional = "Reserva Remunerada";
+      } else if (campo === "setor") {
+        const s = setores.find((x) => normalizar(x.nome) === normalizar(txt));
+        if (s) p.setor_id = s.id; else p._avisos.push(`local “${txt}” não cadastrado em Configurações`);
+      }
       else if (campo.startsWith("data_") || campo === "cnh_validade") (p as Record<string, unknown>)[campo] = dataPlanilha(v);
-      else if (campo === "cpf") p.cpf = soDigitos(String(v)).padStart(11, "0");
-      else if (campo === "nome_completo" || campo === "nome_guerra") (p as Record<string, unknown>)[campo] = String(v).trim().toUpperCase();
-      else if (campo === "cnh_categoria") p.cnh_categoria = String(v).trim().toUpperCase() as Policial["cnh_categoria"];
-      else (p as Record<string, unknown>)[campo] = String(v).trim();
+      else if (campo === "cpf") p.cpf = soDigitos(txt).padStart(11, "0");
+      else if (campo === "matricula") p.matricula = typeof v === "number" ? String(Math.trunc(v)) : txt;
+      else if (campo === "nome_completo" || campo === "nome_guerra") (p as Record<string, unknown>)[campo] = txt.toUpperCase();
+      else if (campo === "cnh_categoria") p.cnh_categoria = txt.toUpperCase() as Policial["cnh_categoria"];
+      else if (campo === "sexo") { const x = normalizar(txt)[0]; if (x === "M" || x === "F") p.sexo = x; }
+      else if (campo === "quadro") p.quadro = txt.toUpperCase();
+      else if (campo === "condicao_saude") p.condicao_saude = daLista(txt, CONDICOES);
+      else if (campo === "escala") p.escala = daLista(txt, ESCALAS);
+      else if (campo === "transferencia") p.transferencia = daLista(txt, ["Regularizada", "Pendente"] as const);
+      else if (campo === "comportamento") p.comportamento = daLista(txt, COMPORTAMENTOS);
+      else (p as Record<string, unknown>)[campo] = txt;
     }
+    // linhas sem nenhum campo mapeado (ex.: listas de referência no rodapé do Mapa de Efetivo) são ignoradas
+    if (Object.keys(p).every((k) => k.startsWith("_"))) return null;
+    p._linha = idx + 2;
+    const existente = p.matricula ? porMatricula.get(p.matricula) : undefined;
+    if (!p.cpf && existente) p.cpf = existente.cpf;   // planilhas sem CPF (ex.: Mapa de Efetivo) atualizam o cadastro existente
     if (!p.nome_completo) p._erros.push("sem nome");
     if (!p.matricula) p._erros.push("sem matrícula");
-    if (!p.cpf || !cpfValido(p.cpf)) p._erros.push("CPF inválido");
+    if (!p.cpf) p._erros.push("sem CPF (obrigatório para matrícula nova)");
+    else if (!cpfValido(p.cpf)) p._erros.push("CPF inválido");
     if (!p.posto_id) p._erros.push(`posto não reconhecido${p._postoTexto ? ` (“${p._postoTexto}”)` : ""}`);
     if (p.cnh_categoria && !["A", "B", "AB", "C", "D", "E", "AC", "AD", "AE"].includes(p.cnh_categoria)) { p._erros.push("categoria CNH inválida"); }
     return p;
-  }), [linhas, mapa, postos_graduacoes, setores]);
+  }).filter((p) => p !== null), [linhas, mapa, postos_graduacoes, setores, porMatricula]);
 
-  const validos = convertidos.filter((p) => !p._erros.length) as (Policial & { _erros: string[] })[];
+  const validos = convertidos.filter((p) => !p._erros.length) as (Policial & { _erros: string[]; _avisos: string[] })[];
   const ordenados = useMemo(() => ordenarEfetivo(validos, postos_graduacoes), [validos, postos_graduacoes]);
   const existentes = new Set(efetivo.map((p) => p.matricula));
+  const avisos = [...new Set(convertidos.flatMap((p) => p._avisos))];
 
   const importar = async () => {
     setImportando(true);
     try {
-      await backend.salvarVarios("policiais", ordenados.map(({ _erros, ...p }) => { void _erros; const { _postoTexto, ...r } = p as typeof p & { _postoTexto?: string }; void _postoTexto; return r; }));
+      // matrícula existente: mantém o cadastro e sobrepõe só as colunas da planilha (sem id: o upsert é por matrícula)
+      const rows = ordenados.map((x) => {
+        const { _erros, _avisos, _postoTexto, _linha, ...imp } = x as typeof x & { _postoTexto?: string; _linha?: number };
+        void _erros; void _avisos; void _postoTexto; void _linha;
+        const atual = porMatricula.get(imp.matricula);
+        if (atual) {
+          const { id, created_at, updated_at, ...resto } = atual;
+          void id; void created_at; void updated_at;
+          return { ...resto, ...imp };
+        }
+        const novo: Partial<Policial> = { situacao_cadastro: "aprovado", origem: "importacao", status_funcional: "Ativo", recebe_cet: false, recebe_substituicao: false };
+        return { ...novo, ...(imp as Partial<Policial>) };
+      });
+      await backend.salvarVarios("policiais", rows);
       await recarregar("policiais");
       toast(`${ordenados.length} registro(s) importado(s) e ordenado(s) pela hierarquia PMBA.`);
       setLinhas([]); setColunas([]);
@@ -120,7 +167,7 @@ export default function Importacao() {
           <label className="flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 border-dashed border-caqui-200 bg-fundo px-6 py-14 text-center hover:border-caqui">
             <FileSpreadsheet className="size-12 text-caqui" />
             <span className="text-lg font-semibold text-storm-dark">Selecione a planilha do efetivo (.xlsx, .xls ou .csv)</span>
-            <span className="max-w-lg text-sm text-caqui-claro">A primeira linha deve conter os títulos das colunas. Postos escritos de formas diferentes (“1 SGT”, “Sd 1ª Cl”, “Cabo”) são reconhecidos. Matrículas já existentes são atualizadas.</span>
+            <span className="max-w-lg text-sm text-caqui-claro">A primeira linha deve conter os títulos das colunas. Postos escritos de formas diferentes (“1 SGT”, “Sd 1ª Cl”, “Subten PM”) são reconhecidos. Matrículas já existentes são atualizadas só nas colunas da planilha (o Mapa de Efetivo mensal, mesmo sem CPF, completa sexo, quadro, condição, escala e transferência).</span>
             <input type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => ler(e.target.files?.[0])} />
           </label>
         </Cartao>
@@ -160,10 +207,15 @@ export default function Importacao() {
               </div>
             )}
           </Cartao>
+          {!!avisos.length && (
+            <Cartao titulo="Avisos (a linha é importada sem o dado)">
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-sm text-amber-800">{avisos.map((a) => <li key={a}>{a}</li>)}</ul>
+            </Cartao>
+          )}
           {convertidos.some((p) => p._erros.length) && (
             <Cartao titulo="Linhas com erro (não serão importadas)">
               <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
-                {convertidos.map((p, i) => p._erros.length ? <li key={i} className="text-red-800"><strong>Linha {i + 2}:</strong> {p.nome_completo ?? "—"} — {p._erros.join(", ")}</li> : null)}
+                {convertidos.map((p, i) => p._erros.length ? <li key={i} className="text-red-800"><strong>Linha {p._linha ?? i + 2}:</strong> {p.nome_completo ?? "—"} — {p._erros.join(", ")}</li> : null)}
               </ul>
             </Cartao>
           )}

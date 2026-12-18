@@ -22,6 +22,8 @@ const Eleicoes = lazy(() => import("./pages/Eleicoes"));
 const Votacao = lazy(() => import("./pages/Votacao"));
 const Elogios = lazy(() => import("./pages/Elogios"));
 const Arquivos = lazy(() => import("./pages/Arquivos"));
+const Cursos = lazy(() => import("./pages/Cursos"));
+const MapaEfetivo = lazy(() => import("./pages/MapaEfetivo"));
 
 export default function App() {
   const { sessao, opm, carregando } = useApp();
@@ -57,6 +59,8 @@ function AreaRestrita() {
         <Route path="peculio" element={<Peculio />} />
         <Route path="importacao" element={<Importacao />} />
         <Route path="mapas" element={<Mapas />} />
+        <Route path="mapa-efetivo" element={<MapaEfetivo />} />
+        <Route path="cursos" element={<Cursos />} />
         <Route path="ferias" element={<Ferias />} />
         <Route path="afastamentos" element={<Afastamentos />} />
         <Route path="entregas" element={<Entregas />} />

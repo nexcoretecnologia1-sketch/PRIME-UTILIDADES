@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
+  GraduationCap, Sheet,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
   Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
 } from "lucide-react";
@@ -19,10 +20,12 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/peculio", rotulo: "Pecúlio Digital", icone: Users, grupo: "Efetivo" },
   { to: "/importacao", rotulo: "Importação em Massa", icone: FileUp },
   { to: "/mapas", rotulo: "Mapas CET / Substituição", icone: Map, grupo: "Gestão" },
+  { to: "/mapa-efetivo", rotulo: "Mapa de Efetivo mensal", icone: Sheet },
   { to: "/ferias", rotulo: "Plano de Férias", icone: CalendarDays },
   { to: "/afastamentos", rotulo: "Afastamentos", icone: Stethoscope },
   { to: "/entregas", rotulo: "Protocolo e Entregas", icone: PackageCheck },
   { to: "/certidoes", rotulo: "Certidões", icone: FileBadge2, grupo: "Documentos" },
+  { to: "/cursos", rotulo: "Inscrições em Cursos", icone: GraduationCap },
   { to: "/relatorios", rotulo: "Relatórios", icone: BarChart3 },
   { to: "/arquivos", rotulo: "Arquivo de Documentos", icone: Archive },
   { to: "/eleicoes", rotulo: "Eleição do PM Padrão", icone: Award, grupo: "Valorização" },

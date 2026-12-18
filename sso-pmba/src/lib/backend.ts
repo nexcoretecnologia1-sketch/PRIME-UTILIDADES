@@ -338,6 +338,7 @@ class DemoBackend implements Backend {
     this.db.eleicoes ??= [];
     this.db.eleicao_votos ??= [];
     this.db.elogios ??= [];
+    this.db.inscricoes_cursos ??= [];
     this.db.opm.tv_token ??= "demo-tv";
     this.db.opm.tv_ativo ??= true;
     this.pronto = salvo ? Promise.resolve() : this.semearPins();
@@ -457,6 +458,7 @@ class DemoBackend implements Backend {
       this.db.ferias = this.db.ferias.filter((x) => x.policial_id !== id);
       this.db.afastamentos = this.db.afastamentos.filter((x) => x.policial_id !== id);
       this.db.entregas_itens = this.db.entregas_itens.filter((x) => x.policial_id !== id);
+      this.db.inscricoes_cursos = this.db.inscricoes_cursos.filter((x) => x.policial_id !== id);
       delete this.db.pins[id];
     }
     if (t === "entregas_lotes") this.db.entregas_itens = this.db.entregas_itens.filter((x) => x.lote_id !== id);

@@ -1319,3 +1319,75 @@ revoke all on function public.eleicao_apuracao(uuid), public.eleicao_encerrar(uu
 grant execute on function public.eleicao_apuracao(uuid), public.eleicao_encerrar(uuid, uuid), public.importar_documento(jsonb) to authenticated;
 revoke all on function public.eleicao_info(text), public.eleicao_votar(text, text, text, uuid), public.foto_de_candidato(text) from public;
 grant execute on function public.eleicao_info(text), public.eleicao_votar(text, text, text, uuid), public.foto_de_candidato(text) to anon, authenticated;
+
+-- =====================================================================
+-- INSCRIÇÕES EM CURSOS E MAPA DE EFETIVO MENSAL (GPE)
+-- =====================================================================
+-- Dados funcionais usados no Mapa de Efetivo e na ficha de inscrição
+alter table public.policiais add column if not exists sexo text;
+alter table public.policiais add column if not exists quadro text;
+alter table public.policiais add column if not exists condicao_saude text;
+alter table public.policiais add column if not exists escala text;
+alter table public.policiais add column if not exists transferencia text;
+alter table public.policiais add column if not exists comportamento text;
+alter table public.policiais add column if not exists plano_saude text;
+alter table public.policiais add column if not exists plano_saude_numero text;
+alter table public.policiais add column if not exists doc_identidade_path text;  -- Identidade Funcional (bucket arquivos)
+alter table public.policiais add column if not exists doc_cnh_path text;         -- CNH (bucket arquivos)
+do $$ begin
+  alter table public.policiais add constraint policiais_sexo_ck check (sexo in ('M','F'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.policiais add constraint policiais_condicao_ck check (condicao_saude in ('Apto','Restrição operacional','Inapto'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.policiais add constraint policiais_escala_ck check (escala in ('Administrativa','Operacional','Apoio operacional','Afastado'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.policiais add constraint policiais_transf_ck check (transferencia in ('Regularizada','Pendente'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.policiais add constraint policiais_comport_ck check (comportamento in ('Excepcional','Ótimo','Bom','Insuficiente','Mau'));
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.inscricoes_cursos (
+  id                 uuid primary key default gen_random_uuid(),
+  opm_id             uuid not null references public.opm(id) on delete cascade,
+  policial_id        uuid not null references public.policiais(id) on delete cascade,
+  curso              text not null,
+  edital             text,
+  edital_item        text,
+  data               date not null default current_date,
+  respostas          jsonb not null default '{}',
+  numero_formulario  text,
+  numero_certidao    text,
+  criado_por         uuid default auth.uid(),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+create index if not exists inscricoes_cursos_pol on public.inscricoes_cursos (policial_id);
+alter table public.inscricoes_cursos enable row level security;
+drop policy if exists inscricoes_cursos_ler on public.inscricoes_cursos;
+create policy inscricoes_cursos_ler on public.inscricoes_cursos for select to authenticated
+  using (opm_id = public.current_opm_id() and public.is_gestor());
+drop policy if exists inscricoes_cursos_incluir on public.inscricoes_cursos;
+create policy inscricoes_cursos_incluir on public.inscricoes_cursos for insert to authenticated
+  with check (opm_id = public.current_opm_id() and public.is_gestor()
+              and exists(select 1 from public.policiais p where p.id = policial_id and p.opm_id = public.current_opm_id()));
+drop policy if exists inscricoes_cursos_alterar on public.inscricoes_cursos;
+create policy inscricoes_cursos_alterar on public.inscricoes_cursos for update to authenticated
+  using (opm_id = public.current_opm_id() and public.is_gestor())
+  with check (opm_id = public.current_opm_id() and public.is_gestor()
+              and exists(select 1 from public.policiais p where p.id = policial_id and p.opm_id = public.current_opm_id()));
+drop policy if exists inscricoes_cursos_excluir on public.inscricoes_cursos;
+create policy inscricoes_cursos_excluir on public.inscricoes_cursos for delete to authenticated
+  using (opm_id = public.current_opm_id() and public.pode_excluir());
+drop trigger if exists t_inscricoes_touch on public.inscricoes_cursos;
+create trigger t_inscricoes_touch before update on public.inscricoes_cursos for each row execute function public.touch_updated_at();
+
+-- Identidade Funcional e CNH (imagem ou PDF) também ficam no bucket privado "arquivos"
+update storage.buckets set allowed_mime_types = array['application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel', 'image/jpeg', 'image/png', 'image/webp']
+where id = 'arquivos';

@@ -41,6 +41,31 @@ export interface Tabela {
 export interface Texto {
   paragrafos: string[];
   assinatura: { nome: string; cargo: string };
+  /** Itens enumerados (a, b, c…) após os parágrafos, com recuo próprio */
+  itens?: string[];
+  /** Parágrafos finais, após os itens */
+  fecho?: string[];
+  /** Local e data por extenso (padrão: cidade da OPM e data da emissão) */
+  localData?: string;
+}
+
+/** Célula de formulário em grade (ficha de inscrição) */
+export interface CelulaForm {
+  rotulo?: string;
+  valor: string;
+  peso?: number;
+  centro?: boolean;
+  /** Célula de pergunta (texto corrido, sem rótulo) em fundo claro */
+  pergunta?: boolean;
+}
+export interface SecaoForm {
+  titulo?: string;
+  linhas: CelulaForm[][];
+}
+export interface Formulario {
+  secoes: SecaoForm[];
+  localData: string;
+  assinaturas: { nome: string; cargo: string }[];
 }
 
 const COR_PRIMARIA: [number, number, number] = [74, 70, 60];   // #4A463C
@@ -125,15 +150,16 @@ function assinaturasPdf(doc: jsPDF, assin: { nome: string; cargo: string }[], yI
   let y = yIni + 18;
   if (y > H - 35) { doc.addPage(); y = 55; }
   const larg = (W - 24) / assin.length;
+  const meia = Math.min(35, larg / 2 - 3);
   assin.forEach((a, i) => {
     const cx = 12 + larg * i + larg / 2;
     doc.setDrawColor(...COR_PRIMARIA);
     doc.setLineWidth(0.3);
-    doc.line(cx - 35, y, cx + 35, y);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...COR_PRIMARIA);
-    doc.text(a.nome || "________________", cx, y + 4, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
-    doc.text(a.cargo, cx, y + 8, { align: "center" });
+    doc.line(cx - meia, y, cx + meia, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(assin.length > 2 ? 7.5 : 8.5); doc.setTextColor(...COR_PRIMARIA);
+    doc.text(doc.splitTextToSize(a.nome || "________________", meia * 2 + 4)[0], cx, y + 4, { align: "center" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(assin.length > 2 ? 6.8 : 7.5);
+    doc.text(doc.splitTextToSize(a.cargo, meia * 2 + 4).slice(0, 2), cx, y + 8, { align: "center" });
   });
 }
 
@@ -210,10 +236,97 @@ export function pdfTexto(c: Cabecalho, t: Texto): Blob {
     }
     y += 3;
   }
+  // itens enumerados: recuo de 10 mm com a letra pendurada
+  for (const it of t.itens ?? []) {
+    const m = /^(\S+\))\s+(.*)$/s.exec(it);
+    const marca = m ? m[1] : "", corpo = m ? m[2] : it;
+    const linhas: string[] = doc.splitTextToSize(corpo, larg - 18);
+    for (let i = 0; i < linhas.length; i++) {
+      if (y > H - 30) { doc.addPage(); desenharCabecalhoPdf(doc, c); y = 45; }
+      if (i === 0 && marca) doc.text(marca, 33, y);
+      const ultima = i === linhas.length - 1;
+      doc.text(linhas[i], 43, y, ultima ? undefined : { align: "justify", maxWidth: larg - 18 });
+      y += 6;
+    }
+    y += 1.5;
+  }
+  if (t.itens?.length) y += 3;
+  for (const p of t.fecho ?? []) {
+    const linhas: string[] = doc.splitTextToSize(p, larg - 12);
+    for (let i = 0; i < linhas.length; i++) {
+      if (y > H - 30) { doc.addPage(); desenharCabecalhoPdf(doc, c); y = 45; }
+      const ultima = i === linhas.length - 1;
+      doc.text(linhas[i], i === 0 ? 37 : 25, y, ultima ? undefined : { align: "justify", maxWidth: larg - (i === 0 ? 12 : 0) });
+      y += 6.4;
+    }
+    y += 3;
+  }
   y += 4;
-  doc.text(`${c.opm.cidade_uf ? c.opm.cidade_uf.split("/")[0] + ", " : ""}${dataExtenso(c.emitidoEm)}.`, W - 25, y, { align: "right" });
+  if (y > H - 30) { doc.addPage(); desenharCabecalhoPdf(doc, c); y = 50; }
+  doc.text(t.localData ?? `${c.opm.cidade_uf ? c.opm.cidade_uf.split("/")[0] + ", " : ""}${dataExtenso(c.emitidoEm)}.`, W - 25, y, { align: "right" });
   if (y > H - 55) { doc.addPage(); desenharCabecalhoPdf(doc, c); y = 50; }
   assinaturasPdf(doc, [t.assinatura], y + 10);
+  return finalizarPdf(doc, c);
+}
+
+/** Ficha em grade (ex.: Requerimento de Inscrição em Curso), com cabeçalho institucional e assinaturas */
+export function pdfFormulario(c: Cabecalho, f: Formulario): Blob {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const X0 = 12, UTIL = W - 24, PAD = 1.0, LH = 3.2;
+  desenharCabecalhoPdf(doc, c);
+  let y = titulos(doc, c, 39) + 1;
+  const novaPagina = () => { doc.addPage(); desenharCabecalhoPdf(doc, c); y = 37; };
+  doc.setLineWidth(0.2);
+  for (const sec of f.secoes) {
+    if (sec.titulo) {
+      if (y + 12 > H - 18) novaPagina();
+      doc.setFillColor(...COR_PRIMARIA);
+      doc.rect(X0, y, UTIL, 4.6, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(7.8); doc.setTextColor(255, 255, 255);
+      doc.text(sec.titulo.toUpperCase(), X0 + 2, y + 3.2);
+      y += 4.6;
+    }
+    for (const linha of sec.linhas) {
+      const soma = linha.reduce((a, x) => a + (x.peso ?? 1), 0);
+      const larguras = linha.map((x) => (UTIL * (x.peso ?? 1)) / soma);
+      const conteudo = linha.map((cel, i) => {
+        doc.setFont("helvetica", cel.pergunta ? "normal" : "bold");
+        doc.setFontSize(cel.pergunta ? 7.8 : 8.4);
+        const linhas: string[] = doc.splitTextToSize(cel.valor || " ", larguras[i] - PAD * 2);
+        const h = (cel.rotulo ? 2.7 : 0) + linhas.length * LH + PAD * 2;
+        return { linhas, h };
+      });
+      const alt = Math.max(5.6, ...conteudo.map((x) => x.h));
+      if (y + alt > H - 18) novaPagina();
+      let x = X0;
+      linha.forEach((cel, i) => {
+        const w = larguras[i];
+        if (cel.pergunta) { doc.setFillColor(...COR_FUNDO); doc.rect(x, y, w, alt, "F"); }
+        doc.setDrawColor(150, 142, 130);
+        doc.rect(x, y, w, alt);
+        let ty = y + PAD + 2.3;
+        if (cel.rotulo) {
+          doc.setFont("helvetica", "normal"); doc.setFontSize(5.8); doc.setTextColor(93, 89, 83);
+          doc.text(cel.rotulo.toUpperCase(), x + PAD, ty - 0.4);
+          ty += 2.7;
+        }
+        doc.setFont("helvetica", cel.pergunta ? "normal" : "bold");
+        doc.setFontSize(cel.pergunta ? 7.8 : 8.4);
+        doc.setTextColor(30, 30, 30);
+        const tx = cel.centro ? x + w / 2 : x + PAD;
+        conteudo[i].linhas.forEach((l, k) => doc.text(l, tx, ty + k * LH, cel.centro ? { align: "center" } : undefined));
+        x += w;
+      });
+      y += alt;
+    }
+    y += 1.5;
+  }
+  y += 2;
+  if (y > H - 50) novaPagina();
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(30, 30, 30);
+  doc.text(f.localData, W - 12, y + 2, { align: "right" });
+  assinaturasPdf(doc, f.assinaturas, y - 3);
   return finalizarPdf(doc, c);
 }
 
@@ -378,8 +491,16 @@ export async function docxTexto(c: Cabecalho, t: Texto): Promise<Blob> {
           alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 720 }, spacing: { after: 200, line: 360 },
           children: [new TextRun({ text: p, size: 24, font: "Times New Roman" })],
         })),
+        ...(t.itens ?? []).map((p) => new Paragraph({
+          alignment: AlignmentType.JUSTIFIED, indent: { left: 1134, hanging: 567 }, spacing: { after: 120, line: 320 },
+          children: [new TextRun({ text: p.replace(/^(\S+\))\s+/, "$1\t"), size: 24, font: "Times New Roman" })],
+        })),
+        ...(t.fecho ?? []).map((p) => new Paragraph({
+          alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 720 }, spacing: { before: 120, after: 200, line: 360 },
+          children: [new TextRun({ text: p, size: 24, font: "Times New Roman" })],
+        })),
         new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 300 }, children: [new TextRun({
-          text: `${c.opm.cidade_uf ? c.opm.cidade_uf.split("/")[0] + ", " : ""}${dataExtenso(c.emitidoEm)}.`, size: 24, font: "Times New Roman" })] }),
+          text: t.localData ?? `${c.opm.cidade_uf ? c.opm.cidade_uf.split("/")[0] + ", " : ""}${dataExtenso(c.emitidoEm)}.`, size: 24, font: "Times New Roman" })] }),
         assinaturasDocx([t.assinatura]),
       ],
     }],
