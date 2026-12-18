@@ -18,6 +18,7 @@ const Relatorios = lazy(() => import("./pages/Relatorios"));
 const Configuracoes = lazy(() => import("./pages/Configuracoes"));
 const Portal = lazy(() => import("./pages/Portal"));
 const Usuarios = lazy(() => import("./pages/Usuarios"));
+const PortalPM = lazy(() => import("./pages/PortalPM"));
 const ModoTv = lazy(() => import("./pages/ModoTv"));
 const Eleicoes = lazy(() => import("./pages/Eleicoes"));
 const Votacao = lazy(() => import("./pages/Votacao"));
@@ -78,6 +79,7 @@ function AreaRestrita() {
         <Route path="eleicoes" element={<Eleicoes />} />
         <Route path="elogios" element={<Elogios />} />
         <Route path="arquivos" element={<Arquivos />} />
+        <Route path="portal-pm" element={<PortalPM />} />
         <Route path="configuracoes" element={pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />} />
         <Route path="usuarios" element={pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

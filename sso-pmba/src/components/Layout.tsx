@@ -3,7 +3,7 @@ import { AlterarSenha } from "./DefinirSenha";
 import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  GraduationCap, Sheet, KeyRound,
+  GraduationCap, Sheet, KeyRound, Link2,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
   Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
 } from "lucide-react";
@@ -21,6 +21,7 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/", rotulo: "Painel", icone: LayoutDashboard },
   { to: "/peculio", rotulo: "Pecúlio Digital", icone: Users, grupo: "Efetivo" },
   { to: "/importacao", rotulo: "Importação em Massa", icone: FileUp },
+  { to: "/portal-pm", rotulo: "Portal do PM", icone: Link2 },
   { to: "/mapas", rotulo: "Mapas CET / Substituição", icone: Map, grupo: "Gestão" },
   { to: "/mapa-efetivo", rotulo: "Mapa de Efetivo mensal", icone: Sheet },
   { to: "/ferias", rotulo: "Plano de Férias", icone: CalendarDays },
