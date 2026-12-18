@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { urlPublica } from "@/lib/url";
 import { Copy, MailPlus, ShieldCheck, Trash2, UserCog, UserX } from "lucide-react";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
@@ -53,7 +54,7 @@ export default function Usuarios() {
     setEnviando(false);
   };
 
-  const link = location.origin;
+  const link = urlPublica();
   const msgConvite = (c: Convite) =>
     `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\nVocê foi cadastrado(a) como *${NOME_PERFIL[c.perfil]}* no sistema da P1.\n\n1. Acesse ${link}\n2. Clique em "Criar conta" e use o e-mail *${c.email}*\n3. Confirme o e-mail recebido e entre.\n\nO acesso à unidade é liberado automaticamente.`;
 

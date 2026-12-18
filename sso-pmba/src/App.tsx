@@ -36,6 +36,7 @@ export default function App() {
       <Route path="/tv/:token" element={<ModoTv />} />
       <Route path="/eleicao/:token" element={<Votacao />} />
       <Route path="*" element={
+        abrirPortalInstalado(!!sessao, carregando) ? <Navigate to={localStorage.getItem("gpe-portal")!} replace /> :
         carregando ? (
           <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
         ) : !sessao || !opm || !sessao.ativo ? <Login /> : <AreaRestrita />
@@ -43,6 +44,12 @@ export default function App() {
     </Routes>
     </Suspense>
   );
+}
+
+/** App instalado pelo PM a partir do Portal: sem login de gestor, abre direto no Portal da unidade */
+function abrirPortalInstalado(logado: boolean, carregando: boolean) {
+  if (carregando || logado || location.pathname !== "/" || !new URLSearchParams(location.search).has("origem")) return false;
+  try { return !!localStorage.getItem("gpe-portal"); } catch { return false; }
 }
 
 function Carregando() {

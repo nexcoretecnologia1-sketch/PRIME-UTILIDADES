@@ -8,6 +8,7 @@ import { idbGravar, idbLer } from "./idb";
 import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
 import { addDias, hojeISO, soDigitos, uid } from "./format";
 import { lerArquivo } from "./imagem";
+import { DOMINIO_OFICIAL } from "./marca";
 import { feriasFim, statusEfetivo, statusFerias } from "./status";
 import { NOME_PERFIL, UNICOS, pode, podeGerir, type PerfilEquipe } from "./permissoes";
 
@@ -100,7 +101,7 @@ class SupabaseBackend implements Backend {
     if (error) throw new Error(error.message === "Invalid login credentials" ? "E-mail ou senha inválidos" : error.message);
   }
   async cadastrar(email: string, senha: string) {
-    const { error } = await this.sb.auth.signUp({ email, password: senha });
+    const { error } = await this.sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: `${DOMINIO_OFICIAL}/` } });
     if (error) throw error;
   }
   async sair() { await this.sb.auth.signOut(); }

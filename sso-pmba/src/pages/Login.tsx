@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InstalarApp } from "@/components/InstalarApp";
 import { Building2, LogIn, Shield, ShieldCheck, ShieldHalf, Smartphone, UserCog, UserRound, UsersRound } from "lucide-react";
 import { PERFIS } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
@@ -70,14 +71,18 @@ export default function Login() {
             <li className="flex gap-3"><Building2 className="size-5 shrink-0 text-caqui-claro" /> Multiunidade: cada OPM com seus dados isolados e padrão de documentos.</li>
           </ul>
         </div>
-        <p className="relative text-xs text-caqui-200">Seção de Pessoal • Uso restrito</p>
+        <div className="relative flex items-center justify-between gap-3">
+          <p className="text-xs text-caqui-200">Seção de Pessoal • Uso restrito</p>
+          <InstalarApp variante="escuro" rotulo="Instalar aplicativo" />
+        </div>
       </div>
 
       <div className="flex items-center justify-center bg-fundo p-6">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <img src="/escudo.svg" alt="" className="size-11" />
-            <div><p className="text-2xl font-extrabold leading-none text-storm-dark">{SISTEMA_SIGLA_PADRAO}</p><p className="text-xs text-storm">{SISTEMA_NOME_PADRAO}</p></div>
+            <div className="flex-1"><p className="text-2xl font-extrabold leading-none text-storm-dark">{SISTEMA_SIGLA_PADRAO}</p><p className="text-xs text-storm">{SISTEMA_NOME_PADRAO}</p></div>
+            <InstalarApp rotulo="Instalar" />
           </div>
 
           {modo === "demo" ? (

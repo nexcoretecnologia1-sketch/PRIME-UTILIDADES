@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { urlPublica } from "@/lib/url";
 import { useSearchParams } from "react-router-dom";
 import { Building2, Copy, FileCheck2, Link2, ListOrdered, MapPinned, Medal, MessageCircle, Percent, Plus, RefreshCw, Save, Settings, Trash2, Tv, Upload, ExternalLink } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
@@ -260,7 +261,7 @@ function Cet() {
 function Portal() {
   const { opm, salvarOpm, toast } = useApp();
   if (!opm) return null;
-  const link = `${location.origin}/portal/${opm.portal_token}`;
+  const link = urlPublica(`/portal/${opm.portal_token}`);
   const msg = `*${opm.sistema_sigla} — ${opm.sigla ?? opm.nome_oficial}*\n\nPrezado(a) policial, acesse o link abaixo para atualizar seu cadastro (Pecúlio), enviar sua foto 3x4, criar sua Assinatura Eletrônica (PIN) e indicar suas 3 opções de férias:\n\n${link}\n\nAcesso com Matrícula + CPF. Dúvidas: P1.`;
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -311,7 +312,7 @@ function ModoTv() {
   if (sel.length && sel.length < PAINEIS_TV.length) params.set("painel", sel.join(","));
   if (tempo !== 15) params.set("tempo", String(tempo));
   if (temaTv === "claro") params.set("tema", "claro");
-  const link = `${location.origin}/tv/${opm.tv_token}${params.size ? `?${params}` : ""}`;
+  const link = urlPublica(`/tv/${opm.tv_token}${params.size ? `?${params}` : ""}`);
   const duracao = Math.max(30, (sel.length || PAINEIS_TV.length) * tempo);
   return (
     <div className="grid gap-5 xl:grid-cols-[1fr_420px]">

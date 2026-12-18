@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   GraduationCap, Sheet,
@@ -176,6 +177,7 @@ export function Layout() {
           title={tema.escuro ? "Mudar para o tema claro" : "Mudar para o tema escuro"} aria-label={tema.escuro ? "Tema claro" : "Tema escuro"}>
           {tema.escuro ? <Sun className="size-5" /> : <Moon className="size-5" />}
         </button>
+        <InstalarApp className="hidden sm:inline-flex" />
         {opm?.tv_ativo && (
           <a href={`/tv/${opm.tv_token}`} target="_blank" rel="noreferrer" title="Abrir o Modo TV (painel para a TV corporativa)"
             className="hidden items-center gap-1.5 rounded-lg border border-caqui-200 px-3 py-1.5 text-sm font-semibold text-storm-dark hover:bg-caqui-50 md:flex">

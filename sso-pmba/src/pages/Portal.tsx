@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { InstalarApp, ehIOS } from "@/components/InstalarApp";
 import { useParams } from "react-router-dom";
 import { BadgeCheck, Camera, CalendarDays, CarFront, CheckCircle2, KeyRound, Loader2, LogOut, MapPin, PackageCheck, ShieldAlert, UserRound } from "lucide-react";
 import { backend } from "@/lib/backend";
@@ -21,6 +22,13 @@ export default function Portal() {
 
   useEffect(() => { backend.portalInfo(token).then(setInfo).catch(() => setInfo(null)); }, [token]);
   useEffect(() => { if (info) document.title = `${info.opm.sistema_sigla} — Portal do PM`; }, [info]);
+  // aplicativo instalado a partir do Portal abre direto no Portal desta unidade
+  useEffect(() => {
+    if (!info) return;
+    try { localStorage.setItem("gpe-portal", `/portal/${token}`); } catch { /* armazenamento indisponível */ }
+    // iPhone/iPad: sem manifesto, "Adicionar à Tela de Início" usa este endereço como início do app
+    if (ehIOS()) document.querySelector('link[rel="manifest"]')?.remove();
+  }, [info, token]);
 
   if (info === undefined) return <div className="grid min-h-dvh place-items-center bg-fundo"><Loader2 className="size-8 animate-spin text-caqui" /></div>;
   if (info === null) return (
@@ -38,6 +46,7 @@ export default function Portal() {
             <p className="text-lg font-extrabold leading-tight">{info.opm.sistema_sigla} • Portal do PM</p>
             <p className="truncate text-xs text-caqui-200">{info.opm.sigla ?? info.opm.nome_oficial}{info.opm.cpr ? ` • ${info.opm.cpr}` : ""}</p>
           </div>
+          {!cred && <InstalarApp variante="escuro" rotulo="Instalar" />}
           {cred && <button onClick={() => { setCred(null); setAcesso(null); setEnviado(false); }} className="rounded-lg p-2 hover:bg-storm" aria-label="Sair"><LogOut className="size-5" /></button>}
         </div>
       </header>
@@ -56,7 +65,8 @@ export default function Portal() {
             setAcesso(await backend.portalAcessar(token, cred.matricula, cred.cpf)); setEnviado(true); window.scrollTo(0, 0);
           }} />
         )}
-        <p className="mt-6 text-center text-[11px] text-caqui-claro">Seus dados são tratados pela Seção de Pessoal da unidade, conforme a LGPD, exclusivamente para fins funcionais.</p>
+        <p className="mt-6 text-center text-[11px] text-caqui-claro"><a href="/" className="underline">Acesso da Seção de Pessoal</a></p>
+        <p className="mt-2 text-center text-[11px] text-caqui-claro">Seus dados são tratados pela Seção de Pessoal da unidade, conforme a LGPD, exclusivamente para fins funcionais.</p>
       </main>
     </div>
   );

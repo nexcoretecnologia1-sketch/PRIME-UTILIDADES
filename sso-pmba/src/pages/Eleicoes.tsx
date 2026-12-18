@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { urlPublica } from "@/lib/url";
 import {
   Award, BarChart3, CheckCircle2, Copy, Crown, ExternalLink, Lock, MessageCircle, Plus, RefreshCw, Trash2, Trophy, Vote,
 } from "lucide-react";
@@ -174,7 +175,7 @@ function CartaoEleicao({ e }: { e: Eleicao }) {
   const [ap, setAp] = useState<Apuracao | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [desempate, setDesempate] = useState<string[] | null>(null);
-  const link = `${location.origin}/eleicao/${e.token}`;
+  const link = urlPublica(`/eleicao/${e.token}`);
   const titulo = tituloEleicao(e);
   const aberta = e.status === "aberta";
 
