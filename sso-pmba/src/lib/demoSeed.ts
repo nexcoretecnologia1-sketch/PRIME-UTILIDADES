@@ -41,6 +41,16 @@ function cpfFicticio(i: number): string {
   return [...base, d1, d2].join("");
 }
 
+/** Foto fictícia (iniciais sobre fundo da paleta) para a demonstração. */
+function avatarDemo(nome: string, i: number): string {
+  const cores = ["#4A463C", "#5D5953", "#7D7364", "#90816A"];
+  const ini = nome.split(" ").map((x) => x[0]).join("").slice(0, 2);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="${cores[i % 4]}"/>` +
+    `<circle cx="150" cy="150" r="70" fill="#E9E4DB" opacity=".35"/><rect x="60" y="240" width="180" height="200" rx="90" fill="#E9E4DB" opacity=".35"/>` +
+    `<text x="150" y="172" font-family="Arial" font-size="64" font-weight="700" fill="#fff" text-anchor="middle">${ini}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export function criarDemo(): DemoDB {
   const opmId = uid();
   const opm: Opm = {
@@ -81,8 +91,9 @@ export function criarDemo(): DemoDB {
   ];
 
   const distrib: [string, number][] = [
-    ["MAJ PM", 1], ["CAP PM", 1], ["1º TEN PM", 2], ["ST PM", 1], ["1º SGT PM", 3], ["CB PM", 6], ["SD 1ª CL PM", 10], ["AL SD PM", 2],
+    ["MAJ PM", 1], ["CAP PM", 1], ["1º TEN PM", 2], ["ST PM", 1], ["1º SGT PM", 3], ["CB PM", 6], ["SD 1ª CL PM", 10], ["AL SD PM", 2], ["FUNC CIVIL", 3],
   ];
+  const CARGOS_CIVIS = ["Auxiliar Administrativo", "Assistente Social", "Técnico em Informática"];
   const setorCiclo = ["Sede", "P1", "P3", "P4", "SPO", "1º Pelotão", "2º Pelotão", "Companhia Destacada", "Guarnição/VTR"];
   const cats = ["AB", "B", "D", "AD", "E", "B"] as const;
   const policiais: Policial[] = [];
@@ -93,21 +104,23 @@ export function criarDemo(): DemoDB {
       const nome = NOMES[i % NOMES.length];
       const s1 = SOBRENOMES[(i * 3) % SOBRENOMES.length], s2 = SOBRENOMES[(i * 7 + 5) % SOBRENOMES.length];
       const anoAdm = sigla.startsWith("AL") ? 2026 : 1996 + ((i * 5) % 26);
-      const motorista = i % 3 === 1 || sigla === "SD 1ª CL PM" && k < 4;
+      const civil = sigla === "FUNC CIVIL";
+      const motorista = !civil && (i % 3 === 1 || sigla === "SD 1ª CL PM" && k < 4);
       const cnhVal = new Date(hoje.getFullYear() + ((i % 5) - 1), (i * 2) % 12, 10 + (i % 15));
       policiais.push({
-        id: uid(), opm_id: opmId, foto_url: null, posto_id: P(sigla),
-        nome_completo: `${nome} ${s1} ${s2}`, nome_guerra: i % 2 ? s1 : nome,
+        id: uid(), opm_id: opmId, foto_url: i % 9 === 4 ? null : avatarDemo(i % 2 ? s1 : nome, i), posto_id: P(sigla),
+        cargo_funcao: civil ? CARGOS_CIVIS[k % CARGOS_CIVIS.length] : null,
+        nome_completo: `${nome} ${s1} ${s2}`, nome_guerra: civil ? null : i % 2 ? s1 : nome,
         matricula: String(30000000 + i * 1373), cpf: cpfFicticio(i), rg: String(10000000 + i * 911) + "-0",
         data_nascimento: `${anoAdm - 22 - (i % 6)}-${String((i % 12) + 1).padStart(2, "0")}-${String((i * 3) % 27 + 1).padStart(2, "0")}`,
         data_admissao: `${anoAdm}-${String(((i * 5) % 12) + 1).padStart(2, "0")}-${String((i % 20) + 1).padStart(2, "0")}`,
         tipo_sanguineo: ["O+", "A+", "B+", "AB+", "O-", "A-"][i % 6], telefone: `(71) 9${String(80000000 + i * 4321).slice(0, 4)}-${String(1000 + i * 37).slice(0, 4)}`,
         email: null, cep: "40000-000", logradouro: "Rua Fictícia", numero: String(10 + i), complemento: null, bairro: "Centro",
         cidade: "Cidade Exemplo", uf: "BA", status_funcional: "Ativo", setor_id: S(setorCiclo[i % setorCiclo.length]),
-        cnh_numero: motorista || i % 2 ? String(5000000000 + i * 98765) : null,
-        cnh_categoria: motorista || i % 2 ? cats[i % cats.length] : null,
-        cnh_validade: motorista || i % 2 ? cnhVal.toISOString().slice(0, 10) : null,
-        taf_validade: addDias(hojeISO(), ((i * 37) % 300) - 40),
+        cnh_numero: !civil && (motorista || i % 2) ? String(5000000000 + i * 98765) : null,
+        cnh_categoria: !civil && (motorista || i % 2) ? cats[i % cats.length] : null,
+        cnh_validade: !civil && (motorista || i % 2) ? cnhVal.toISOString().slice(0, 10) : null,
+        taf_validade: civil ? null : addDias(hojeISO(), ((i * 37) % 300) - 40),
         recebe_cet: motorista, cet_percentual: motorista ? [10, 15, 20, 25, 30][i % 5] : null,
         cet_portaria: motorista ? `Portaria nº ${100 + i}/2026 — BIO nº ${20 + i}` : null,
         cet_viatura: motorista ? `VTR 9.${String(9100 + i)}` : null,

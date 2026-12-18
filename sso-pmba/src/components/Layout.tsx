@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
-  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv,
+  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon,
 } from "lucide-react";
 import { NOME_PERFIL, type Acao } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
@@ -11,6 +11,8 @@ import { backend, reiniciarDemo } from "@/lib/backend";
 import { addDias, diffDias, fmtData, hojeISO } from "@/lib/format";
 import { statusFerias } from "@/lib/status";
 import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
+import { useTema } from "@/lib/tema";
+import { pendenciasCadastro } from "@/lib/status";
 
 const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; acao?: Acao }[] = [
   { to: "/", rotulo: "Painel", icone: LayoutDashboard },
@@ -35,6 +37,8 @@ export function useAlertas(): Alerta[] {
     const out: Alerta[] = [];
     const pend = efetivo.filter((p) => p.situacao_cadastro === "aguardando_conferencia").length;
     if (pend) out.push({ texto: `${pend} cadastro(s) aguardando conferência do RH`, to: "/peculio?situacao=pendente", nivel: "alto" });
+    const semFoto = efetivo.filter((p) => pendenciasCadastro(p, mp).includes("Foto 3x4")).length;
+    if (semFoto) out.push({ texto: `${semFoto} cadastro(s) pendente(s) de foto 3x4`, detalhe: "O cadastro foi aceito; falta a foto", to: "/peculio?alerta=foto", nivel: "medio" });
     const ana = ferias.filter((f) => f.status === "Aguardando Análise").length;
     if (ana) out.push({ texto: `${ana} solicitação(ões) de férias aguardando análise`, to: "/ferias?status=Aguardando%20An%C3%A1lise", nivel: "medio" });
     for (const a of afastamentos) {
@@ -71,6 +75,7 @@ export function Layout() {
   const [sino, setSino] = useState(false);
   const alertas = useAlertas();
   const nav = useNavigate();
+  const tema = useTema();
 
   const marca = (
     <div className="flex items-center gap-3 px-4 py-5">
@@ -161,6 +166,10 @@ export function Layout() {
             </div>
           )}
         </div>
+        <button onClick={tema.alternar} className="rounded-lg p-2 text-storm-dark hover:bg-caqui-50"
+          title={tema.escuro ? "Mudar para o tema claro" : "Mudar para o tema escuro"} aria-label={tema.escuro ? "Tema claro" : "Tema escuro"}>
+          {tema.escuro ? <Sun className="size-5" /> : <Moon className="size-5" />}
+        </button>
         {opm?.tv_ativo && (
           <a href={`/tv/${opm.tv_token}`} target="_blank" rel="noreferrer" title="Abrir o Modo TV (painel para a TV corporativa)"
             className="hidden items-center gap-1.5 rounded-lg border border-caqui-200 px-3 py-1.5 text-sm font-semibold text-storm-dark hover:bg-caqui-50 md:flex">

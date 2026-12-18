@@ -436,7 +436,7 @@ class DemoBackend implements Backend {
     return {
       opm: { id: o.id, sistema_sigla: o.sistema_sigla, sistema_nome: o.sistema_nome, nome_oficial: o.nome_oficial, sigla: o.sigla,
         cpr: o.cpr, logo_url: o.logo_url, brasao_url: o.brasao_url, instituicao: o.instituicao },
-      postos: this.db.postos_graduacoes.filter((p) => p.ativo).sort((a, b) => a.peso - b.peso).map(({ id, sigla, peso }) => ({ id, sigla, peso })),
+      postos: this.db.postos_graduacoes.filter((p) => p.ativo).sort((a, b) => a.peso - b.peso).map(({ id, sigla, peso, civil }) => ({ id, sigla, peso, civil })),
       setores: this.db.setores.filter((s) => s.ativo).map(({ id, nome }) => ({ id, nome })),
     };
   }
@@ -466,7 +466,7 @@ class DemoBackend implements Backend {
     let p = this.db.policiais.find((x) => x.matricula === mat);
     if (p && soDigitos(p.cpf) !== soDigitos(cpf)) throw new Error("Matrícula já cadastrada com outro CPF. Procure a P1.");
     const campos = ["nome_completo", "nome_guerra", "posto_id", "rg", "data_nascimento", "data_admissao", "tipo_sanguineo", "telefone",
-      "email", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "setor_id", "cnh_numero", "cnh_categoria", "cnh_validade", "foto_url"];
+      "email", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "setor_id", "cnh_numero", "cnh_categoria", "cnh_validade", "foto_url", "cargo_funcao"];
     const dados: Record<string, unknown> = {};
     for (const c of campos) if (c in d) dados[c] = d[c] === "" ? null : d[c];
     if (dados.nome_completo) dados.nome_completo = String(dados.nome_completo).toUpperCase();

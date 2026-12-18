@@ -5,7 +5,7 @@ import type { CnhCategoria, Policial } from "@/lib/types";
 import { backend } from "@/lib/backend";
 import { foto3x4 } from "@/lib/imagem";
 import { cpfValido, diffDias, fmtCPF, hojeISO, mascaraCPF, mascaraTelefone, soDigitos, tempoServicoCurto } from "@/lib/format";
-import { STATUS_MANUAIS } from "@/lib/status";
+import { STATUS_MANUAIS, ehCivil, pendenciasCadastro } from "@/lib/status";
 import { Abas, Botao, Campo, Chave, Entrada, Foto, Modal, Selecao, AreaTexto, Selo, confirmar } from "./ui";
 
 export const CATEGORIAS_CNH: CnhCategoria[] = ["A", "B", "AB", "C", "D", "E", "AC", "AD", "AE"];
@@ -32,13 +32,15 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
   const editando = !!p.id;
   const set = <K extends keyof Policial>(k: K, v: Policial[K] | null) => setP((x) => ({ ...x, [k]: v }));
   const postosOrd = useMemo(() => [...postos_graduacoes].filter((x) => x.ativo).sort((a, b) => a.peso - b.peso), [postos_graduacoes]);
+  const civil = ehCivil(p, mp);
+  const pendencias = editando ? pendenciasCadastro({ ...(p as Policial), foto_url: fotoNova ? "nova" : p.foto_url ?? null }, mp) : [];
 
   const validar = () => {
     const e: Record<string, string> = {};
     if (!p.nome_completo?.trim()) e.nome_completo = "Informe o nome completo";
     if (!p.matricula?.trim()) e.matricula = "Informe a matrícula";
     if (!cpfValido(p.cpf ?? "")) e.cpf = "CPF inválido";
-    if (!p.posto_id) e.posto_id = "Selecione o posto/graduação";
+    if (!p.posto_id) e.posto_id = "Selecione o posto/graduação ou o vínculo civil";
     if (p.recebe_cet && !p.cet_percentual) e.cet_percentual = "Informe o percentual da CET";
     if (p.recebe_substituicao && !p.subst_cargo) e.subst_cargo = "Informe o cargo/função substituída";
     if (pin && pin.length < 4) e.pin = "PIN com no mínimo 4 dígitos";
@@ -58,9 +60,11 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
         ...p,
         nome_completo: p.nome_completo!.trim().toUpperCase(),
         nome_guerra: p.nome_guerra?.trim().toUpperCase() || null,
+        cargo_funcao: p.cargo_funcao?.trim() || null,
         cpf: soDigitos(p.cpf),
         ...(aprovar ? { situacao_cadastro: "aprovado" as const } : {}),
       };
+      if (civil) Object.assign(dados, { recebe_cet: false, recebe_substituicao: false });
       if (!dados.recebe_cet) Object.assign(dados, { cet_percentual: null, cet_portaria: null, cet_viatura: null });
       if (!dados.recebe_substituicao) Object.assign(dados, { subst_cargo: null, subst_posto_id: null, subst_titular_id: null, subst_titular_nome: null, subst_inicio: null, subst_fim: null, subst_portaria: null });
       let salvo = await salvar("policiais", dados);
@@ -90,7 +94,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
 
   return (
     <Modal aberto aoFechar={aoFechar} largura="max-w-4xl"
-      titulo={editando ? `${mp.get(p.posto_id ?? "")?.sigla ?? ""} ${p.nome_completo}` : "Novo policial militar"}
+      titulo={editando ? `${mp.get(p.posto_id ?? "")?.sigla ?? ""} ${p.nome_completo}` : "Novo cadastro (policial militar ou funcionário civil)"}
       rodape={<>
         {editando && pode("excluir") ? <Botao variante="perigo" icone={<Trash2 className="size-4" />} onClick={remover} className="mr-auto">Excluir</Botao> : <span className="mr-auto" />}
         <Botao variante="secundario" onClick={aoFechar}>Cancelar</Botao>
@@ -118,6 +122,8 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
             {p.data_admissao && <Selo cor="bg-caqui-100 text-storm-dark ring-caqui-200">Tempo de serviço: {tempoServicoCurto(p.data_admissao)}</Selo>}
             {editando && <Selo>{status(p as Policial)}</Selo>}
             {p.situacao_cadastro === "aguardando_conferencia" && <Selo>Aguardando Conferência RH</Selo>}
+            {civil && <Selo cor="bg-sky-50 text-sky-800 ring-sky-200">Funcionário civil</Selo>}
+            {pendencias.map((x) => <Selo key={x} cor="bg-amber-50 text-amber-800 ring-amber-200">Pendente: {x}</Selo>)}
           </div>
         </div>
       </div>
@@ -126,13 +132,13 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
         { id: "pessoal", rotulo: "Dados pessoais e funcionais", icone: <UserRound className="size-4" /> },
         { id: "contato", rotulo: "Endereço e contato", icone: <MapPin className="size-4" /> },
         { id: "lotacao", rotulo: "Lotação e CNH", icone: <CarFront className="size-4" /> },
-        { id: "gratificacoes", rotulo: "CET e Substituição", icone: <Medal className="size-4" /> },
+        ...(civil ? [] : [{ id: "gratificacoes" as const, rotulo: "CET e Substituição", icone: <Medal className="size-4" /> }]),
         { id: "assinatura", rotulo: "Assinatura (PIN)", icone: <KeyRound className="size-4" /> },
       ]} />
 
       {aba === "pessoal" && (
         <div className="grid gap-4 sm:grid-cols-6">
-          <Campo rotulo="Posto/Graduação *" erro={erros.posto_id} className="sm:col-span-2">
+          <Campo rotulo="Posto/Graduação ou vínculo *" erro={erros.posto_id} className="sm:col-span-2" dica={civil ? "Funcionário civil: nome de guerra, admissão, TAF e CET são dispensados" : undefined}>
             <Selecao value={p.posto_id ?? ""} onChange={(e) => set("posto_id", e.target.value || null)}>
               <option value="">Selecione…</option>
               {postosOrd.map((x) => <option key={x.id} value={x.id}>{x.sigla}</option>)}
@@ -141,9 +147,15 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
           <Campo rotulo="Nome completo *" erro={erros.nome_completo} className="sm:col-span-4">
             <Entrada value={p.nome_completo ?? ""} onChange={(e) => set("nome_completo", e.target.value)} className="uppercase" />
           </Campo>
-          <Campo rotulo="Nome de guerra" className="sm:col-span-2">
-            <Entrada value={p.nome_guerra ?? ""} onChange={(e) => set("nome_guerra", e.target.value)} className="uppercase" />
-          </Campo>
+          {civil ? (
+            <Campo rotulo="Cargo / função" className="sm:col-span-2">
+              <Entrada value={p.cargo_funcao ?? ""} placeholder="Ex.: Auxiliar administrativo" onChange={(e) => set("cargo_funcao", e.target.value)} />
+            </Campo>
+          ) : (
+            <Campo rotulo="Nome de guerra" className="sm:col-span-2">
+              <Entrada value={p.nome_guerra ?? ""} onChange={(e) => set("nome_guerra", e.target.value)} className="uppercase" />
+            </Campo>
+          )}
           <Campo rotulo="Matrícula *" erro={erros.matricula} className="sm:col-span-2">
             <Entrada value={p.matricula ?? ""} inputMode="numeric" onChange={(e) => set("matricula", e.target.value.trim())} />
           </Campo>
@@ -152,7 +164,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
           </Campo>
           <Campo rotulo="RG" className="sm:col-span-2"><Entrada value={p.rg ?? ""} onChange={(e) => set("rg", e.target.value)} /></Campo>
           <Campo rotulo="Data de nascimento" className="sm:col-span-2"><Entrada type="date" value={p.data_nascimento ?? ""} onChange={(e) => set("data_nascimento", e.target.value || null)} /></Campo>
-          <Campo rotulo="Data de admissão" dica="Define a antiguidade" className="sm:col-span-2"><Entrada type="date" value={p.data_admissao ?? ""} onChange={(e) => set("data_admissao", e.target.value || null)} /></Campo>
+          <Campo rotulo={civil ? "Data de admissão (opcional)" : "Data de admissão"} dica={civil ? undefined : "Define a antiguidade"} className="sm:col-span-2"><Entrada type="date" value={p.data_admissao ?? ""} onChange={(e) => set("data_admissao", e.target.value || null)} /></Campo>
           <Campo rotulo="Tipo sanguíneo / RH" className="sm:col-span-2">
             <Selecao value={p.tipo_sanguineo ?? ""} onChange={(e) => set("tipo_sanguineo", e.target.value || null)}>
               <option value="">—</option>{TIPOS_SANGUE.map((t) => <option key={t}>{t}</option>)}
@@ -163,7 +175,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
               {STATUS_MANUAIS.map((s) => <option key={s}>{s}</option>)}
             </Selecao>
           </Campo>
-          <Campo rotulo="Validade do TAF" className="sm:col-span-2"><Entrada type="date" value={p.taf_validade ?? ""} onChange={(e) => set("taf_validade", e.target.value || null)} /></Campo>
+          {!civil && <Campo rotulo="Validade do TAF" className="sm:col-span-2"><Entrada type="date" value={p.taf_validade ?? ""} onChange={(e) => set("taf_validade", e.target.value || null)} /></Campo>}
           <Campo rotulo="Observações" className="sm:col-span-6"><AreaTexto rows={2} value={p.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></Campo>
         </div>
       )}

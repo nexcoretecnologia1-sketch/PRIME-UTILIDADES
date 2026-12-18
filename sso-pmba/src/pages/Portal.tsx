@@ -105,7 +105,7 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
   const anoFerias = new Date().getFullYear() + 1;
   const ferAtual = acesso?.ferias.find((f) => f.exercicio === anoFerias);
   const [d, setD] = useState<Dados>(() => ({
-    posto_id: p?.posto_id ?? "", nome_completo: p?.nome_completo ?? "", nome_guerra: p?.nome_guerra ?? "", rg: p?.rg ?? "",
+    posto_id: p?.posto_id ?? "", nome_completo: p?.nome_completo ?? "", nome_guerra: p?.nome_guerra ?? "", cargo_funcao: p?.cargo_funcao ?? "", rg: p?.rg ?? "",
     data_nascimento: p?.data_nascimento ?? "", data_admissao: p?.data_admissao ?? "", tipo_sanguineo: p?.tipo_sanguineo ?? "",
     telefone: p?.telefone ?? "", email: p?.email ?? "", cep: p?.cep ?? "", logradouro: p?.logradouro ?? "", numero: p?.numero ?? "",
     complemento: p?.complemento ?? "", bairro: p?.bairro ?? "", cidade: p?.cidade ?? "", uf: p?.uf ?? "BA", setor_id: p?.setor_id ?? "",
@@ -123,18 +123,22 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
   const arq = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => setD((x) => ({ ...x, [k]: v }));
 
+  const civil = !!info.postos.find((x) => x.id === d.posto_id)?.civil;
   const enviar = async () => {
     setErro("");
-    if (!d.nome_completo.trim() || !d.posto_id || !d.data_admissao || !d.data_nascimento) return setErro("Preencha posto/graduação, nome completo, nascimento e admissão.");
+    if (!d.nome_completo.trim() || !d.posto_id || !d.data_nascimento) return setErro("Preencha posto/graduação (ou vínculo civil), nome completo e nascimento.");
+    if (!civil && !d.data_admissao) return setErro("Informe a data de admissão.");
     if (!acesso?.tem_pin && !pin.novo) return setErro("Crie sua Assinatura Eletrônica (PIN).");
     if (pin.novo && !/^\d{4,6}$/.test(pin.novo)) return setErro("O PIN deve ter de 4 a 6 números.");
     if (pin.novo && pin.novo !== pin.conf) return setErro("A confirmação do PIN não confere.");
     if (pin.novo && /^(\d)\1+$|^(0123|1234|2345|3456|4567|5678|6789)/.test(pin.novo) && !confirm("PIN muito simples (sequência ou repetido). Usar mesmo assim?")) return;
     const meses = ferias.opcoes.map((o) => o.mes);
     if (podeEditarFerias && new Set(meses).size < 3) return setErro("Escolha 3 meses diferentes para as opções de férias.");
+    if (!foto && !p?.foto_url && !confirm("Você não enviou a foto 3x4.\n\nO cadastro será aceito e ficará PENDENTE DE FOTO na P1. Enviar mesmo assim?")) return;
     setEnviando(true);
     try {
-      const foto_url = foto ? await backend.portalEnviarFoto(info.opm.id, foto.blob) : "";
+      // a falha no envio da foto não impede o cadastro: ele segue e fica pendente de foto para a P1
+      const foto_url = foto ? await backend.portalEnviarFoto(info.opm.id, foto.blob).catch(() => "") : "";
       await backend.portalEnviar(token, {
         ...d, ...cred, foto_url, telefone: d.telefone, pin: pin.novo, pin_atual: pin.atual,
         ...(podeEditarFerias ? { ferias: { exercicio: anoFerias, parcelamento: ferias.parcelamento, opcoes: ferias.opcoes.map((o) => ({ mes: o.mes, inicio: o.inicio || null })) } } : {}),
@@ -171,7 +175,7 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
         </Secao>
       )}
 
-      <Secao titulo="Foto 3x4" icone={<Camera className="size-5" />} sub="Fundo claro, rosto centralizado, farda ou traje adequado">
+      <Secao titulo="Foto 3x4" icone={<Camera className="size-5" />} sub="Fundo claro, rosto centralizado, farda ou traje adequado • se não puder agora, envie depois: o cadastro fica pendente de foto">
         <div className="flex items-center gap-4">
           <Foto url={foto?.url ?? null} tamanho="size-20" />
           <div className="space-y-2">
@@ -185,14 +189,16 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
       </Secao>
 
       <Secao titulo="Dados funcionais" icone={<UserRound className="size-5" />}>
-        <Campo rotulo="Posto/Graduação *"><Selecao value={d.posto_id} onChange={(e) => set("posto_id", e.target.value)}>
+        <Campo rotulo="Posto/Graduação ou vínculo *"><Selecao value={d.posto_id} onChange={(e) => set("posto_id", e.target.value)}>
           <option value="">Selecione…</option>{info.postos.map((x) => <option key={x.id} value={x.id}>{x.sigla}</option>)}</Selecao></Campo>
         <Campo rotulo="Nome completo *"><Entrada className="uppercase" value={d.nome_completo} onChange={(e) => set("nome_completo", e.target.value)} /></Campo>
         <div className="grid grid-cols-2 gap-3">
-          <Campo rotulo="Nome de guerra"><Entrada className="uppercase" value={d.nome_guerra} onChange={(e) => set("nome_guerra", e.target.value)} /></Campo>
+          {civil
+            ? <Campo rotulo="Cargo / função"><Entrada value={d.cargo_funcao} onChange={(e) => set("cargo_funcao", e.target.value)} /></Campo>
+            : <Campo rotulo="Nome de guerra"><Entrada className="uppercase" value={d.nome_guerra} onChange={(e) => set("nome_guerra", e.target.value)} /></Campo>}
           <Campo rotulo="RG"><Entrada value={d.rg} onChange={(e) => set("rg", e.target.value)} /></Campo>
           <Campo rotulo="Nascimento *"><Entrada type="date" value={d.data_nascimento} onChange={(e) => set("data_nascimento", e.target.value)} /></Campo>
-          <Campo rotulo="Admissão *"><Entrada type="date" value={d.data_admissao} onChange={(e) => set("data_admissao", e.target.value)} /></Campo>
+          <Campo rotulo={civil ? "Admissão" : "Admissão *"}><Entrada type="date" value={d.data_admissao} onChange={(e) => set("data_admissao", e.target.value)} /></Campo>
           <Campo rotulo="Tipo sanguíneo"><Selecao value={d.tipo_sanguineo} onChange={(e) => set("tipo_sanguineo", e.target.value)}><option value="">—</option>{TIPOS_SANGUE.map((t) => <option key={t}>{t}</option>)}</Selecao></Campo>
           <Campo rotulo="Setor"><Selecao value={d.setor_id} onChange={(e) => set("setor_id", e.target.value)}><option value="">—</option>{info.setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</Selecao></Campo>
         </div>

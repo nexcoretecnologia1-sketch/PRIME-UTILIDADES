@@ -41,3 +41,71 @@
 }
 
 @media print { .no-print { display: none !important; } }
+
+/* ===================================================================
+   ANIMAÇÕES DO PAINEL (respeitam "reduzir movimento" do sistema)
+   =================================================================== */
+@keyframes surgir { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes crescerX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes brilho { 0% { transform: translateX(-120%) skewX(-20deg); } 60%, 100% { transform: translateX(260%) skewX(-20deg); } }
+@keyframes pulsar { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@keyframes letreiro { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes flutuar { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(18px, -14px); } }
+.surgir { animation: surgir .55s cubic-bezier(.2, .7, .2, 1) both; }
+.crescer-x { transform-origin: left; animation: crescerX 1s cubic-bezier(.2, .7, .2, 1) both; }
+.brilho { position: relative; overflow: hidden; }
+.brilho::after { content: ""; position: absolute; inset: 0; width: 40%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .16), transparent); animation: brilho 6s ease-in-out infinite; }
+.pulsar { animation: pulsar 1.6s ease-in-out infinite; }
+.letreiro { animation: letreiro 40s linear infinite; }
+.letreiro:hover { animation-play-state: paused; }
+.flutuar { animation: flutuar 12s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .surgir, .crescer-x, .brilho::after, .pulsar, .letreiro, .flutuar { animation: none !important; }
+}
+
+/* ===================================================================
+   TEMA ESCURO  (classe .dark no <html>; alternado no cabeçalho)
+   Remapeia as cores de superfície e texto mantendo a paleta institucional.
+   =================================================================== */
+.dark { color-scheme: dark; }
+.dark body { background: #171511; color: #ECE6DA; }
+.dark .bg-fundo, .dark .hover\:bg-fundo:hover { background-color: #171511; }
+.dark .bg-fundo\/60 { background-color: rgb(23 21 17 / .6); }
+.dark .bg-white, .dark .bg-white\/90 { background-color: #221F1A; }
+.dark .bg-caqui-50, .dark .hover\:bg-caqui-50:hover, .dark .disabled\:bg-caqui-50:disabled { background-color: #2B2721; }
+.dark .bg-caqui-100, .dark .hover\:bg-caqui-100:hover { background-color: #35302A; }
+.dark .bg-caqui-200 { background-color: #4A443A; }
+.dark .bg-stone-100 { background-color: #2B2721; }
+.dark .bg-storm-dark { background-color: #2E2A24; }
+.dark aside.bg-storm-dark, .dark .tabela thead th { background-color: #0F0E0B; }
+.dark .text-tinta { color: #ECE6DA; }
+.dark .text-storm-dark, .dark .hover\:text-storm-dark:hover { color: #F1EBDF; }
+.dark .text-storm, .dark .disabled\:text-storm:disabled { color: #C8BFAF; }
+.dark .text-storm\/70 { color: rgb(200 191 175 / .7); }
+.dark .text-caqui-claro { color: #A99B83; }
+.dark .text-caqui { color: #BBAA8E; }
+.dark .text-stone-600 { color: #B8AFA2; }
+.dark .border-caqui-100, .dark .divide-caqui-100 > *, .dark .tabela tbody td { border-color: #36312A; }
+.dark .border-caqui-200 { border-color: #4A443A; }
+.dark .ring-caqui-100 { --tw-ring-color: #36312A; }
+.dark .ring-caqui-200, .dark .ring-stone-200 { --tw-ring-color: #4A443A; }
+.dark .tabela tbody tr:nth-child(even) { background-color: rgb(255 255 255 / .025); }
+.dark .tabela tbody tr:hover { background-color: #2B2721; }
+.dark .campo { background-color: #1C1A16; border-color: #4A443A; color: #ECE6DA; }
+.dark .campo:disabled { background-color: #24211C; color: #A99B83; }
+.dark .rotulo { color: #C8BFAF; }
+/* tons de estado: fundos translúcidos e textos claros */
+.dark .bg-amber-50, .dark .hover\:bg-amber-100:hover, .dark .bg-amber-100 { background-color: rgb(245 158 11 / .12); }
+.dark .bg-red-50, .dark .hover\:bg-red-50:hover { background-color: rgb(239 68 68 / .13); }
+.dark .bg-emerald-50 { background-color: rgb(16 185 129 / .13); }
+.dark .bg-sky-50 { background-color: rgb(14 165 233 / .13); }
+.dark .text-amber-900, .dark .text-amber-800, .dark .text-amber-700 { color: #FCD38D; }
+.dark .text-red-900, .dark .text-red-800, .dark .text-red-700 { color: #FCA5A5; }
+.dark .text-emerald-900, .dark .text-emerald-800, .dark .text-emerald-700 { color: #86EFAC; }
+.dark .text-sky-800, .dark .text-sky-700 { color: #7DD3FC; }
+.dark .border-amber-200, .dark .ring-amber-200 { border-color: rgb(245 158 11 / .35); --tw-ring-color: rgb(245 158 11 / .35); }
+.dark .border-red-200, .dark .ring-red-200 { border-color: rgb(239 68 68 / .35); --tw-ring-color: rgb(239 68 68 / .35); }
+.dark .border-emerald-200, .dark .ring-emerald-200 { border-color: rgb(16 185 129 / .35); --tw-ring-color: rgb(16 185 129 / .35); }
+.dark .ring-sky-200 { --tw-ring-color: rgb(14 165 233 / .35); }
+.dark .shadow-xs, .dark .shadow-sm { box-shadow: 0 1px 2px rgb(0 0 0 / .4); }

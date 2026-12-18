@@ -7,7 +7,7 @@ import { Botao, Cabecalho, Cartao, Entrada, Foto, Selecao, Selo, Vazio, cx } fro
 import { PolicialForm } from "@/components/PolicialForm";
 import { ExportPeculio } from "@/components/ExportPeculio";
 import { diffDias, fmtData, hojeISO, normalizar, soDigitos } from "@/lib/format";
-import { grupoStatus } from "@/lib/status";
+import { ehCivil, grupoStatus, pendenciasCadastro } from "@/lib/status";
 
 export default function Peculio() {
   const { efetivo, mp, setoresMap, postos_graduacoes, setores, status, fotoUrl, salvar, toast } = useApp();
@@ -33,11 +33,16 @@ export default function Peculio() {
       if (f.grat === "cet" && !p.recebe_cet) return false;
       if (f.grat === "subst" && !p.recebe_substituicao) return false;
       if (f.alerta === "cnh" && !(p.cnh_validade && p.cnh_validade < hoje)) return false;
+      if (f.alerta === "foto" && p.foto_url) return false;
+      if (f.alerta === "pendencias" && !pendenciasCadastro(p, mp).length) return false;
+      if (f.grat === "civil" && !ehCivil(p, mp)) return false;
+      if (f.grat === "militar" && ehCivil(p, mp)) return false;
       return true;
     });
-  }, [efetivo, busca, f.posto, f.setor, f.situacao, f.grupo, f.grat, f.alerta, status, hoje]);
+  }, [efetivo, busca, f.posto, f.setor, f.situacao, f.grupo, f.grat, f.alerta, status, hoje, mp]);
 
   const pendentes = efetivo.filter((p) => p.situacao_cadastro === "aguardando_conferencia");
+  const semFoto = efetivo.filter((p) => !p.foto_url).length;
   const temFiltro = Object.values(f).some(Boolean) || busca;
   const aprovar = async (p: Policial) => {
     await salvar("policiais", { id: p.id, situacao_cadastro: "aprovado" });
@@ -50,13 +55,20 @@ export default function Peculio() {
         sub={`${efetivo.length} registro(s) • ordenação automática por precedência hierárquica PMBA e antiguidade`}
         acoes={<>
           <Botao variante="secundario" icone={<Download className="size-4" />} onClick={() => setExportando(true)}>Exportar</Botao>
-          <Botao icone={<Plus className="size-4" />} onClick={() => setEditando("novo")}>Novo policial</Botao>
+          <Botao icone={<Plus className="size-4" />} onClick={() => setEditando("novo")}>Novo cadastro</Botao>
         </>} />
 
       {pendentes.length > 0 && f.situacao !== "pendente" && (
         <button onClick={() => setF("situacao", "pendente")} className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left">
           <span className="text-sm font-semibold text-amber-900">{pendentes.length} cadastro(s) enviados pelo Portal do PM aguardando conferência do RH</span>
           <span className="text-sm font-semibold text-amber-900 underline">Conferir</span>
+        </button>
+      )}
+
+      {semFoto > 0 && f.alerta !== "foto" && (
+        <button onClick={() => setF("alerta", "foto")} className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left">
+          <span className="text-sm font-semibold text-amber-900">{semFoto} cadastro(s) pendente(s) de foto 3x4 • aceitos, mas a P1 precisa completar</span>
+          <span className="text-sm font-semibold text-amber-900 underline">Ver</span>
         </button>
       )}
 
@@ -82,6 +94,7 @@ export default function Peculio() {
             if (v === "pendente") n.set("situacao", v); else if (v) n.set("grat", v); setParams(n, { replace: true });
           }} aria-label="Outros filtros">
             <option value="">Sem outros filtros</option><option value="cet">Recebe CET</option><option value="subst">Recebe Substituição</option><option value="pendente">Aguardando conferência</option>
+            <option value="militar">Somente policiais militares</option><option value="civil">Somente funcionários civis</option>
           </Selecao>
         </div>
         {temFiltro && (
@@ -94,7 +107,7 @@ export default function Peculio() {
 
       <Cartao className="overflow-hidden [&>div]:p-0">
         {lista.length === 0 ? (
-          <Vazio icone={<Users />} titulo="Nenhum policial encontrado" texto="Cadastre manualmente, importe uma planilha ou envie o link do Portal do PM." />
+          <Vazio icone={<Users />} titulo="Nenhum cadastro encontrado" texto="Cadastre manualmente, importe uma planilha ou envie o link do Portal do PM." />
         ) : (
           <div className="overflow-x-auto">
             <table className="tabela">
@@ -115,7 +128,10 @@ export default function Peculio() {
                       <td>
                         <p className="font-medium">{p.nome_completo.split(" ").map((w, i) => (
                           <span key={i} className={cx(p.nome_guerra && p.nome_guerra.split(" ").includes(w) && "font-extrabold text-storm-dark")}>{w} </span>))}</p>
-                        <p className="text-xs text-caqui-claro">Adm. {fmtData(p.data_admissao)}</p>
+                        <p className="text-xs text-caqui-claro">{ehCivil(p, mp) ? (p.cargo_funcao || "Funcionário civil") : `Adm. ${fmtData(p.data_admissao)}`}</p>
+                        {pendenciasCadastro(p, mp).length > 0 && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-amber-700">Pendente: {pendenciasCadastro(p, mp).join(", ")}</p>
+                        )}
                       </td>
                       <td className="tabular-nums">{p.matricula}</td>
                       <td className="hidden lg:table-cell">{setoresMap.get(p.setor_id ?? "")?.nome ?? "—"}</td>

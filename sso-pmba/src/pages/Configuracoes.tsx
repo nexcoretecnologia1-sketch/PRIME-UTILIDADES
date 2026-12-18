@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Building2, Copy, FileCheck2, Link2, ListOrdered, MapPinned, Medal, MessageCircle, Percent, Plus, RefreshCw, Save, Settings, Trash2, Tv, Upload, ExternalLink } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Opm, PostoGrad } from "@/lib/types";
@@ -12,7 +13,8 @@ import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 type Aba = "unidade" | "documentos" | "postos" | "setores" | "cet" | "portal" | "tv";
 
 export default function Configuracoes() {
-  const [aba, setAba] = useState<Aba>("unidade");
+  const [qs] = useSearchParams();
+  const [aba, setAba] = useState<Aba>(() => (["unidade", "documentos", "postos", "setores", "cet", "portal", "tv"].includes(qs.get("aba") ?? "") ? qs.get("aba") as Aba : "unidade"));
   return (
     <>
       <Cabecalho titulo="Configurações da Unidade (OPM)" icone={<Settings />} sub="Nome do sistema, dados da OPM, padrão de documentos e tabelas de apoio" />
@@ -163,10 +165,10 @@ function Postos() {
   useEffect(() => { setLista([...postos_graduacoes].sort((a, b) => a.peso - b.peso)); }, [postos_graduacoes]);
   const salvarLinha = async (p: PostoGrad) => { try { await salvar("postos_graduacoes", p); toast(`${p.sigla} salvo. Toda a ordenação foi recalculada.`); } catch (e) { toast((e as Error).message, "erro"); } };
   return (
-    <Cartao titulo="Precedência hierárquica" sub="Peso menor = posto mais alto. Empates no peso usam a antiguidade (admissão, depois nascimento).">
+    <Cartao titulo="Precedência hierárquica" sub="Peso menor = posto mais alto. Empates no peso usam a antiguidade (admissão, depois nascimento). Marque “Civil” no vínculo de funcionário civil.">
       <div className="overflow-x-auto">
         <table className="tabela">
-          <thead><tr><th className="w-24">Peso</th><th>Sigla</th><th>Descrição</th><th className="text-center">Efetivo</th><th className="text-center">Ativo</th><th></th></tr></thead>
+          <thead><tr><th className="w-24">Peso</th><th>Sigla</th><th>Descrição</th><th className="text-center">Efetivo</th><th className="text-center" title="Funcionário civil: dispensa nome de guerra, admissão, TAF e CET">Civil</th><th className="text-center">Ativo</th><th></th></tr></thead>
           <tbody>
             {lista.map((p, i) => {
               const qtd = efetivo.filter((x) => x.posto_id === p.id).length;
@@ -177,6 +179,7 @@ function Postos() {
                   <td><Entrada value={p.sigla} onChange={(e) => upd({ sigla: e.target.value })} className="!py-1 font-semibold" aria-label="Sigla" /></td>
                   <td><Entrada value={p.descricao ?? ""} onChange={(e) => upd({ descricao: e.target.value })} className="!py-1" aria-label="Descrição" /></td>
                   <td className="text-center tabular-nums">{qtd}</td>
+                  <td className="text-center"><input type="checkbox" className="accent-caqui" checked={!!p.civil} onChange={(e) => upd({ civil: e.target.checked })} aria-label="Vínculo civil" /></td>
                   <td className="text-center"><input type="checkbox" className="accent-caqui" checked={p.ativo} onChange={(e) => upd({ ativo: e.target.checked })} aria-label="Ativo" /></td>
                   <td className="whitespace-nowrap">
                     <Botao variante="secundario" className="!px-2 !py-1 !text-xs" onClick={() => salvarLinha(p)}>Salvar</Botao>
@@ -233,7 +236,7 @@ function Cet() {
   const [v, setV] = useState("");
   const lista = [...(opm?.cet_percentuais ?? [])].sort((a, b) => a - b);
   return (
-    <Cartao titulo="Percentuais de CET disponíveis" sub="Opções exibidas no cadastro do motorista">
+    <Cartao titulo="Percentuais de CET disponíveis" sub="Opções exibidas no cadastro do motorista • aceita valores acima de 100%">
       <div className="mb-4 flex flex-wrap gap-2">
         {lista.map((x) => {
           const uso = efetivo.filter((p) => p.recebe_cet && p.cet_percentual === x).length;
@@ -246,8 +249,8 @@ function Cet() {
           );
         })}
       </div>
-      <form className="flex max-w-xs gap-2" onSubmit={(e) => { e.preventDefault(); const n = Number(v); if (n > 0 && n <= 100 && !lista.includes(n)) salvarOpm({ cet_percentuais: [...lista, n] }); setV(""); }}>
-        <Entrada type="number" min={1} max={100} placeholder="%" value={v} onChange={(e) => setV(e.target.value)} />
+      <form className="flex max-w-xs gap-2" onSubmit={(e) => { e.preventDefault(); const n = Math.round(Number(v)); if (n > 0 && n <= 1000 && !lista.includes(n)) salvarOpm({ cet_percentuais: [...lista, n] }); setV(""); }}>
+        <Entrada type="number" min={1} max={1000} placeholder="Ex.: 120" value={v} onChange={(e) => setV(e.target.value)} />
         <Botao type="submit" icone={<Plus className="size-4" />}>Adicionar</Botao>
       </form>
     </Cartao>
@@ -291,6 +294,7 @@ function Portal() {
 }
 
 const PAINEIS_TV = [
+  { id: "painel", rotulo: "Painel da Seção (visão geral animada)" },
   { id: "efetivo", rotulo: "Efetivo hoje (prontos, férias, afastados, por posto)" },
   { id: "setores", rotulo: "Prontidão por setor" },
   { id: "aniversariantes", rotulo: "Aniversariantes do mês" },
@@ -301,10 +305,12 @@ function ModoTv() {
   const { opm, salvarOpm, toast } = useApp();
   const [sel, setSel] = useState<string[]>(PAINEIS_TV.map((p) => p.id));
   const [tempo, setTempo] = useState(15);
+  const [temaTv, setTemaTv] = useState<"escuro" | "claro">("escuro");
   if (!opm) return null;
   const params = new URLSearchParams();
   if (sel.length && sel.length < PAINEIS_TV.length) params.set("painel", sel.join(","));
   if (tempo !== 15) params.set("tempo", String(tempo));
+  if (temaTv === "claro") params.set("tema", "claro");
   const link = `${location.origin}/tv/${opm.tv_token}${params.size ? `?${params}` : ""}`;
   const duracao = Math.max(30, (sel.length || PAINEIS_TV.length) * tempo);
   return (
@@ -328,9 +334,19 @@ function ModoTv() {
             </label>
           ))}
         </div>
-        <Campo rotulo="Tempo de cada painel (segundos)" className="mb-4 max-w-xs">
-          <Entrada type="number" min={5} max={120} value={tempo} onChange={(e) => setTempo(Number(e.target.value) || 15)} />
-        </Campo>
+        <div className="mb-4 grid max-w-lg gap-4 sm:grid-cols-2">
+          <Campo rotulo="Tempo de cada painel (segundos)">
+            <Entrada type="number" min={5} max={120} value={tempo} onChange={(e) => setTempo(Number(e.target.value) || 15)} />
+          </Campo>
+          <Campo rotulo="Tema da TV">
+            <div className="flex gap-2">
+              {(["escuro", "claro"] as const).map((t) => (
+                <button key={t} type="button" onClick={() => setTemaTv(t)}
+                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold capitalize ${temaTv === t ? "border-caqui bg-caqui text-white" : "border-caqui-200 text-storm-dark"}`}>{t}</button>
+              ))}
+            </div>
+          </Campo>
+        </div>
         <p className="rotulo">Link para a TV</p>
         <div className="flex gap-2">
           <Entrada readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Link do Modo TV" />

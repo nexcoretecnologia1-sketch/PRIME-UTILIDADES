@@ -34,6 +34,8 @@ export interface PostoGrad {
   descricao: string | null;
   peso: number;
   ativo: boolean;
+  /** Vínculo civil (Funcionário Civil): dispensa dados exclusivos de militar. */
+  civil?: boolean;
 }
 
 export interface Setor {
@@ -60,6 +62,8 @@ export interface Policial {
   opm_id?: string;
   foto_url: string | null;
   posto_id: string | null;
+  /** Cargo ou função (usado sobretudo para funcionário civil). */
+  cargo_funcao: string | null;
   nome_completo: string;
   nome_guerra: string | null;
   matricula: string;
@@ -247,7 +251,7 @@ export type TableName = keyof Tabelas;
 
 export interface PortalInfo {
   opm: Pick<Opm, "id" | "sistema_sigla" | "sistema_nome" | "nome_oficial" | "sigla" | "cpr" | "logo_url" | "brasao_url" | "instituicao">;
-  postos: Pick<PostoGrad, "id" | "sigla" | "peso">[];
+  postos: Pick<PostoGrad, "id" | "sigla" | "peso" | "civil">[];
   setores: Pick<Setor, "id" | "nome">[];
 }
 

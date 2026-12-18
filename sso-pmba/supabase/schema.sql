@@ -89,8 +89,10 @@ create table if not exists public.postos_graduacoes (
   descricao text,
   peso      int  not null,
   ativo     boolean not null default true,
+  civil     boolean not null default false,   -- "Funcionário Civil": dispensa dados exclusivos de militar
   unique (opm_id, sigla)
 );
+alter table public.postos_graduacoes add column if not exists civil boolean not null default false;
 
 create table if not exists public.setores (
   id      uuid primary key default gen_random_uuid(),
@@ -119,6 +121,7 @@ create table if not exists public.policiais (
   -- pessoais / funcionais
   foto_url              text,                           -- caminho no bucket privado "fotos"
   posto_id              uuid references public.postos_graduacoes(id) on delete set null,
+  cargo_funcao          text,                           -- cargo/função (funcionário civil)
   nome_completo         text not null,
   nome_guerra           text,
   matricula             text not null,
@@ -167,6 +170,7 @@ create table if not exists public.policiais (
   constraint cet_coerente check (not recebe_cet or cet_percentual is not null)
 );
 create index if not exists policiais_opm_idx on public.policiais(opm_id);
+alter table public.policiais add column if not exists cargo_funcao text;
 
 -- Assinatura eletrônica (PIN): tabela isolada, com RLS e SEM políticas =>
 -- inacessível pelo navegador; só as funções SECURITY DEFINER leem/gravam.
@@ -337,6 +341,8 @@ begin
     (new.id,'AL CB PM','Aluno Cabo',120),(new.id,'SD 1ª CL PM','Soldado de 1ª Classe',130),
     (new.id,'AL SD PM','Aluno Soldado',140)
   on conflict do nothing;
+  insert into public.postos_graduacoes (opm_id, sigla, descricao, peso, civil)
+  values (new.id,'FUNC CIVIL','Funcionário Civil',900,true) on conflict do nothing;
 
   insert into public.setores (opm_id, nome)
   select new.id, s from unnest(array['Sede','P1','P3','P4','SPO','1º Pelotão','2º Pelotão',
@@ -504,7 +510,7 @@ language sql stable security definer set search_path = public, extensions as $$
     'opm', jsonb_build_object('id', o.id, 'sistema_sigla', o.sistema_sigla, 'sistema_nome', o.sistema_nome,
        'nome_oficial', o.nome_oficial, 'sigla', o.sigla, 'cpr', o.cpr, 'logo_url', o.logo_url,
        'brasao_url', o.brasao_url, 'instituicao', o.instituicao),
-    'postos', (select coalesce(jsonb_agg(jsonb_build_object('id',id,'sigla',sigla,'peso',peso) order by peso),'[]')
+    'postos', (select coalesce(jsonb_agg(jsonb_build_object('id',id,'sigla',sigla,'peso',peso,'civil',civil) order by peso),'[]')
                  from public.postos_graduacoes where opm_id = o.id and ativo),
     'setores', (select coalesce(jsonb_agg(jsonb_build_object('id',id,'nome',nome) order by nome),'[]')
                  from public.setores where opm_id = o.id and ativo))
@@ -554,7 +560,7 @@ begin
   insert into public.policiais as p (opm_id, matricula, cpf, nome_completo, nome_guerra, posto_id, rg,
       data_nascimento, data_admissao, tipo_sanguineo, telefone, email, cep, logradouro, numero, complemento,
       bairro, cidade, uf, setor_id, cnh_numero, cnh_categoria, cnh_validade, foto_url,
-      situacao_cadastro, origem)
+      cargo_funcao, situacao_cadastro, origem)
   values (v_opm, v_mat, v_cpf, upper(p_dados->>'nome_completo'), upper(p_dados->>'nome_guerra'),
       nullif(p_dados->>'posto_id','')::uuid, p_dados->>'rg',
       nullif(p_dados->>'data_nascimento','')::date, nullif(p_dados->>'data_admissao','')::date,
@@ -562,7 +568,7 @@ begin
       p_dados->>'logradouro', p_dados->>'numero', p_dados->>'complemento', p_dados->>'bairro',
       p_dados->>'cidade', coalesce(p_dados->>'uf','BA'), nullif(p_dados->>'setor_id','')::uuid,
       p_dados->>'cnh_numero', nullif(p_dados->>'cnh_categoria',''), nullif(p_dados->>'cnh_validade','')::date,
-      nullif(p_dados->>'foto_url',''), 'aguardando_conferencia', 'portal')
+      nullif(p_dados->>'foto_url',''), nullif(trim(p_dados->>'cargo_funcao'),''), 'aguardando_conferencia', 'portal')
   on conflict (opm_id, matricula) do update set
       nome_completo = excluded.nome_completo, nome_guerra = excluded.nome_guerra,
       posto_id = coalesce(excluded.posto_id, p.posto_id), rg = excluded.rg,
@@ -573,6 +579,7 @@ begin
       setor_id = coalesce(excluded.setor_id, p.setor_id), cnh_numero = excluded.cnh_numero,
       cnh_categoria = excluded.cnh_categoria, cnh_validade = excluded.cnh_validade,
       foto_url = coalesce(excluded.foto_url, p.foto_url),
+      cargo_funcao = excluded.cargo_funcao,
       situacao_cadastro = 'aguardando_conferencia'
   returning id into v_id;
 
@@ -902,3 +909,10 @@ alter table public.opm alter column rodape_texto  set default 'Documento gerado 
 update public.opm set sistema_sigla = 'GPE' where sistema_sigla = 'SSO';
 update public.opm set sistema_nome = 'Gestão de Pessoal e Efetivo' where sistema_nome = 'Sistema de Gestão de Pessoal';
 update public.opm set rodape_texto = 'Documento gerado eletronicamente pelo GPE.' where rodape_texto = 'Documento gerado eletronicamente pelo SSO.';
+
+-- =====================================================================
+-- FUNCIONÁRIO CIVIL (bancos já criados)
+-- =====================================================================
+insert into public.postos_graduacoes (opm_id, sigla, descricao, peso, civil)
+select id, 'FUNC CIVIL', 'Funcionário Civil', 900, true from public.opm
+on conflict (opm_id, sigla) do update set civil = true;

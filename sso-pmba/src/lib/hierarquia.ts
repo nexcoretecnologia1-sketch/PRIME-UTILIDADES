@@ -19,6 +19,7 @@ export const POSTOS_PADRAO: Omit<PostoGrad, "id">[] = [
   { sigla: "AL CB PM", descricao: "Aluno Cabo", peso: 120, ativo: true },
   { sigla: "SD 1ª CL PM", descricao: "Soldado de 1ª Classe", peso: 130, ativo: true },
   { sigla: "AL SD PM", descricao: "Aluno Soldado", peso: 140, ativo: true },
+  { sigla: "FUNC CIVIL", descricao: "Funcionário Civil", peso: 900, ativo: true, civil: true },
 ];
 
 export type MapaPostos = Map<string, PostoGrad>;
@@ -89,6 +90,7 @@ function chavePosto(s: string): string {
 
 export function encontrarPosto(texto: string | null | undefined, postos: PostoGrad[]): PostoGrad | undefined {
   if (!texto) return undefined;
+  if (/\bCIVIL\b|SERVIDOR/.test(normalizar(texto))) return postos.find((p) => p.civil);
   const k = chavePosto(texto);
   const exato = postos.find((p) => chavePosto(p.sigla) === k);
   if (exato) return exato;

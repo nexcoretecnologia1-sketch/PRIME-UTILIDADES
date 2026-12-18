@@ -1,5 +1,5 @@
 // Automação de status funcional (espelha public.atualizar_status_funcional no banco)
-import type { Afastamento, Ferias, FeriasStatus, Policial, TipoAfastamento } from "./types";
+import type { Afastamento, Ferias, FeriasStatus, Policial, PostoGrad, TipoAfastamento } from "./types";
 import { addDias, hojeISO, sobrepoe } from "./format";
 
 export const STATUS_MANUAIS = ["Ativo", "À Disposição", "Agregado", "Reserva Remunerada", "Inativo"];
@@ -67,4 +67,23 @@ export function ocorrenciasNoPeriodo(p: Policial, ctx: Contexto, ini: string, fi
 function br(iso: string) {
   const [, m, d] = iso.split("-");
   return `${d}/${m}`;
+}
+
+/** Funcionário civil: vínculo definido pelo "posto" marcado como civil em Configurações. */
+export function ehCivil(p: { posto_id?: string | null }, mp: Map<string, PostoGrad>): boolean {
+  return !!(p.posto_id && mp.get(p.posto_id)?.civil);
+}
+
+/**
+ * Pendências que não impedem o cadastro, mas ficam em alerta para a P1.
+ * A foto 3x4 vale para todos; posto e admissão só para militares.
+ */
+export function pendenciasCadastro(p: Policial, mp: Map<string, PostoGrad>): string[] {
+  const out: string[] = [];
+  if (!p.foto_url) out.push("Foto 3x4");
+  if (!ehCivil(p, mp)) {
+    if (!p.posto_id) out.push("Posto/graduação");
+    if (!p.data_admissao) out.push("Data de admissão");
+  }
+  return out;
 }
