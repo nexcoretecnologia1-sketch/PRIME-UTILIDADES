@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, MoreVertical, PlusSquare, Share } from "lucide-react";
 import { Botao, Modal, cx } from "./ui";
+import { DOMINIO_OFICIAL } from "@/lib/marca";
 
 interface ConviteInstalacao extends Event {
   prompt: () => Promise<void>;
@@ -73,7 +74,7 @@ export function InstalarApp({ variante = "claro", className, rotulo = "Instalar 
               <li>Confirme em <strong>Instalar</strong>.</li>
             </ol>
           </div>
-          <p className="text-xs text-caqui-claro">Use sempre o endereço oficial <strong>gespef.com.br</strong>. Os dados continuam protegidos pelo login de cada usuário.</p>
+          <p className="text-xs text-caqui-claro">Use sempre o endereço oficial <strong>{DOMINIO_OFICIAL.replace(/^https?:\/\//, "")}</strong>. Os dados continuam protegidos pelo login de cada usuário.</p>
         </div>
       </Modal>
     </>

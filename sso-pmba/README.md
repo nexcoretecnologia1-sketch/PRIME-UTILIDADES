@@ -1,11 +1,18 @@
 # GPE — Gestão de Pessoal e Efetivo (P1/RH) • PMBA
 
-Aplicação web multiunidade para a Seção de Pessoal de unidades da PMBA: Pecúlio Digital, Mapas de CET e Substituição,
-Plano Anual de Férias com 3 opções, Afastamentos, Protocolo de entregas com Assinatura Eletrônica (PIN), Certidões,
-Dashboard e Relatórios em PDF, Excel e Word com o padrão institucional da unidade.
+Aplicação web **multiunidade** para a Seção de Pessoal (P1) de unidades da PMBA. Em produção em **https://gespef.com.br**.
 
-Tecnologias: React 19, Vite, TypeScript, Tailwind CSS 4 (paleta PMBA em `src/index.css`), Lucide, Recharts, jsPDF + autotable,
-SheetJS, docx e Supabase (Postgres, Auth, Storage, RLS).
+**Módulos:** Painel animado e Modo TV • Pecúlio Digital e importação em massa • Portal do PM (autoatendimento com foto 3x4,
+anexos de Identidade Funcional e CNH, PIN e férias) • Mapas de CET e Substituição • Mapa de Efetivo mensal (Excel no molde) •
+Plano de Férias com 3 opções • Afastamentos • Protocolo de entregas com Assinatura Eletrônica (PIN) • Certidões •
+Inscrições em Cursos (ficha Anexo IV + certidão do Comandante, com anexos juntados) • Relatórios e Estatísticas do Efetivo •
+Arquivo de Documentos (backup ZIP) • Eleição do PM Padrão e Elogios • Usuários com senha provisória • App instalável (PWA).
+
+Tecnologias: React 19, Vite, TypeScript, Tailwind CSS 4 (paleta em `src/index.css`), Lucide, Recharts, jsPDF + autotable,
+pdf-lib, SheetJS, docx, JSZip e Supabase (Postgres, Auth, Storage, RLS, Edge Functions).
+
+> **Para outra unidade:** veja [docs/NOVA_UNIDADE.md](docs/NOVA_UNIDADE.md). Na maioria dos casos basta criar a unidade em
+> gespef.com.br; uma instalação independente (Supabase + Vercel próprios) também está descrita passo a passo.
 
 ## Rodar agora (modo demonstração)
 
@@ -20,23 +27,28 @@ Na tela de entrada escolha **Administrador**, **Chefe do Setor** ou **Auxiliar**
 
 ## Produção com Supabase
 
-1. Crie o projeto no Supabase. Em *Database → Extensions*, habilite **pg_cron**, que atualiza o status diariamente (opcional: o status também é recalculado a cada gravação).
-2. No *SQL Editor*, cole e rode [`supabase/schema.sql`](supabase/schema.sql). O script pode ser rodado de novo sem perder dados.
-3. Copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`.
-4. Na Vercel: *Root Directory* = `sso-pmba`, framework Vite. Adicione as duas variáveis e o rewrite de SPA (`vercel.json` já incluso).
-5. No primeiro acesso, crie a conta. Quem cria a OPM vira **Administrador**; o sistema cria postos, setores, tipos de afastamento e modelos.
-6. Equipe: em **Usuários e Acessos**, o Administrador registra o e-mail e o perfil (Chefe do Setor, Auxiliar ou outro Administrador).
-   A pessoa cria a conta com esse e-mail e entra direto na OPM. Mantenha **Confirm email** ligado em *Authentication → Providers → Email*:
-   o vínculo só acontece com o e-mail confirmado.
-7. TV corporativa: em **Configurações → Modo TV**, ative o painel, copie o link e adicione-o na TV como slide **“App / página web”**.
+Resumo (passo a passo completo em [docs/NOVA_UNIDADE.md](docs/NOVA_UNIDADE.md)):
+
+1. Crie o projeto no Supabase e habilite **pg_cron** (*Database → Extensions*).
+2. Rode [`supabase/schema.sql`](supabase/schema.sql) no *SQL Editor*. O script é completo e pode ser rodado de novo sem perder dados.
+3. Publique a função [`supabase/functions/gerir-usuario`](supabase/functions/gerir-usuario/index.ts) (*Edge Functions*, com verificação de JWT).
+   Ela cria usuários já confirmados com senha provisória e usa a chave de serviço **só no servidor**.
+4. *Authentication → URL Configuration*: **Site URL** = endereço oficial; em *Redirect URLs* inclua `https://SEU-DOMINIO/**`.
+   Mantenha **Confirm email** ligado (só vale para quem cria conta sozinho; usuários criados pela equipe já entram confirmados).
+5. Vercel: *Root Directory* = `sso-pmba`, framework Vite, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (chave pública) e
+   `VITE_URL_PUBLICA` (ex.: `https://gespef.com.br`). Ajuste os redirecionamentos de `vercel.json` para os endereços desta instalação.
+6. No primeiro acesso, crie a conta e a unidade: quem cria a OPM vira **Administrador** e o sistema semeia postos, setores, tipos de
+   afastamento e modelos. Depois, em **Usuários e Acessos → Criar usuário**, cadastre Comandante, Subcomandante, Chefe e Auxiliares.
 
 ## Perfis de acesso
 
 | Perfil | Pode |
 |---|---|
-| **Administrador** | Gerenciar o sistema: Configurações da OPM (dados, padrão de documentos, postos, setores, CET, Portal, Modo TV) e Usuários e Acessos. Também opera tudo. |
-| **Chefe do Setor** | Gerir e operar o RH: Pecúlio, importação, aprovações, mapas, férias, afastamentos, entregas, certidões e relatórios, **inclusive excluir registros**. |
-| **Auxiliar** | Operar o dia a dia: cadastrar, alterar, conferir, lançar e emitir. **Não exclui** registros nem altera configurações. |
+| **Administrador** (único) | Tudo, inclusive Configurações da OPM e criar/remover qualquer usuário. |
+| **Comandante** (único) | Opera e exclui; conduz a Eleição do PM Padrão; cria Chefe do Setor e Auxiliares. |
+| **Subcomandante** (único) | Opera e exclui; conduz a eleição; cria Auxiliares. |
+| **Chefe do Setor** (único) | Gere e opera o RH, inclusive exclusões; cria Auxiliares. |
+| **Auxiliar** | Opera o dia a dia: cadastra, altera, confere, lança e emite. **Não exclui** registros nem altera configurações. |
 
 As regras valem no banco (RLS, `is_gestor()`, `pode_excluir()`, `is_admin()`), não só na tela. Desativar um usuário bloqueia o acesso na hora;
 a unidade sempre mantém ao menos um Administrador ativo. A matriz do front-end fica em `src/lib/permissoes.ts`.
@@ -64,4 +76,8 @@ usam essa ordem.
 | `src/lib/documentos.ts` | Cabeçalho e rodapé institucional únicos para PDF, Excel e Word |
 | `src/lib/status.ts` | Automação de status (férias e afastamentos) |
 | `src/lib/modelos.ts` | Modelos de certidão e variáveis `{{...}}` |
-| `src/pages/*` | Telas: Painel, Pecúlio, Importação, Mapas, Férias, Afastamentos, Entregas, Terminal, Certidões, Relatórios, Configurações, Usuários, Portal, Modo TV |
+| `src/pages/*` | Telas: Painel, Pecúlio, Importação, Mapas, Mapa de Efetivo, Férias, Afastamentos, Entregas, Terminal, Certidões, Cursos, Relatórios, Estatísticas, Arquivos, Eleições, Elogios, Portal do PM, Configurações, Usuários, Portal público, Modo TV |
+| `src/lib/mapaEfetivo.ts` | Mapa de Efetivo mensal no molde (.xlsx/.xls) |
+| `src/lib/pdfAnexos.ts` | Junta Identidade/CNH ao PDF da ficha de curso |
+| `src/lib/marca.ts` | Nome padrão do sistema e domínio oficial (`VITE_URL_PUBLICA`) |
+| `supabase/functions/gerir-usuario` | Cria usuário com senha provisória e redefine senha (servidor) |

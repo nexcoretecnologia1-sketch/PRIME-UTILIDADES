@@ -1,0 +1,5 @@
+{
+  "name": "gpe-pmba",
+  "version": "1.0.0",
+  "description": "GPE — Gestão de Pessoal e Efetivo (P1/RH PMBA): implanta o sistema para outra unidade (na instalação gespef.com.br ou em Supabase + Vercel próprios) e mantém/publica a instalação atual."
+}
