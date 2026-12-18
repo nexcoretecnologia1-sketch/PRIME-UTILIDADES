@@ -26,6 +26,8 @@ create table if not exists public.opm (
   brasao_url            text,                      -- brasão Bahia/PMBA (bucket institucional)
   comandante_nome       text,
   comandante_posto      text,
+  subcomandante_nome    text,
+  subcomandante_posto   text,
   chefe_p1_nome         text,
   chefe_p1_posto        text,
   cet_percentuais       int[] not null default '{10,15,20,25,30}',
@@ -1391,3 +1393,7 @@ update storage.buckets set allowed_mime_types = array['application/pdf',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-excel', 'image/jpeg', 'image/png', 'image/webp']
 where id = 'arquivos';
+
+-- Subcomandante na identificação da unidade
+alter table public.opm add column if not exists subcomandante_posto text;
+alter table public.opm add column if not exists subcomandante_nome text;

@@ -49,9 +49,9 @@ function Unidade() {
     setSalvando(true);
     try {
       const { sistema_nome, sistema_sigla, instituicao, cpr, nome_oficial, sigla, endereco, cidade_uf, telefone, email,
-        comandante_nome, comandante_posto, chefe_p1_nome, chefe_p1_posto, rodape_texto } = o;
+        comandante_nome, comandante_posto, subcomandante_nome, subcomandante_posto, chefe_p1_nome, chefe_p1_posto, rodape_texto } = o;
       await salvarOpm({ sistema_nome, sistema_sigla, instituicao, cpr, nome_oficial, sigla, endereco, cidade_uf, telefone, email,
-        comandante_nome, comandante_posto, chefe_p1_nome, chefe_p1_posto, rodape_texto });
+        comandante_nome, comandante_posto, subcomandante_nome, subcomandante_posto, chefe_p1_nome, chefe_p1_posto, rodape_texto });
       document.title = `${sistema_sigla} — ${sistema_nome}`;
       toast("Configurações salvas. Os próximos documentos já saem com os novos dados.");
     } catch (e) { toast((e as Error).message, "erro"); } finally { setSalvando(false); }
@@ -75,6 +75,8 @@ function Unidade() {
           {f("email", "E-mail institucional", "sm:col-span-4")}
           {f("comandante_posto", "Posto do Comandante", "sm:col-span-2", "MAJ PM")}
           {f("comandante_nome", "Nome do Comandante", "sm:col-span-4")}
+          {f("subcomandante_posto", "Posto do Subcomandante", "sm:col-span-2", "CAP PM")}
+          {f("subcomandante_nome", "Nome do Subcomandante", "sm:col-span-4")}
           {f("chefe_p1_posto", "Posto do Chefe da P1/RH", "sm:col-span-2")}
           {f("chefe_p1_nome", "Nome do Chefe da P1/RH", "sm:col-span-4")}
           {f("rodape_texto", "Texto do rodapé dos documentos", "sm:col-span-6")}

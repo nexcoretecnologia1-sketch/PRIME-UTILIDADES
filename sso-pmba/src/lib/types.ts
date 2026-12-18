@@ -17,6 +17,8 @@ export interface Opm {
   brasao_url: string | null;
   comandante_nome: string | null;
   comandante_posto: string | null;
+  subcomandante_nome?: string | null;
+  subcomandante_posto?: string | null;
   chefe_p1_nome: string | null;
   chefe_p1_posto: string | null;
   cet_percentuais: number[];

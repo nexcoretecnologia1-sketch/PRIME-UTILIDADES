@@ -73,6 +73,8 @@ export function criarDemo(): DemoDB {
     brasao_url: null,
     comandante_nome: "NOME DO COMANDANTE",
     comandante_posto: "MAJ PM",
+    subcomandante_nome: "NOME DO SUBCOMANDANTE",
+    subcomandante_posto: "CAP PM",
     chefe_p1_nome: "NOME DO CHEFE DA P1",
     chefe_p1_posto: "1º TEN PM",
     cet_percentuais: [10, 15, 20, 25, 30],
