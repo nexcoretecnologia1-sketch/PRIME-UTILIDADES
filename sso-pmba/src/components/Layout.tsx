@@ -2,15 +2,16 @@ import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
-  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert,
+  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv,
 } from "lucide-react";
+import { NOME_PERFIL, type Acao } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
 import { cx, Toasts } from "./ui";
 import { backend, reiniciarDemo } from "@/lib/backend";
 import { addDias, diffDias, fmtData, hojeISO } from "@/lib/format";
 import { statusFerias } from "@/lib/status";
 
-const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string }[] = [
+const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; acao?: Acao }[] = [
   { to: "/", rotulo: "Painel", icone: LayoutDashboard },
   { to: "/peculio", rotulo: "Pecúlio Digital", icone: Users, grupo: "Efetivo" },
   { to: "/importacao", rotulo: "Importação em Massa", icone: FileUp },
@@ -20,7 +21,8 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string }[
   { to: "/entregas", rotulo: "Protocolo e Entregas", icone: PackageCheck },
   { to: "/certidoes", rotulo: "Certidões", icone: FileBadge2, grupo: "Documentos" },
   { to: "/relatorios", rotulo: "Relatórios", icone: BarChart3 },
-  { to: "/configuracoes", rotulo: "Configurações da OPM", icone: Settings, grupo: "Sistema" },
+  { to: "/configuracoes", rotulo: "Configurações da OPM", icone: Settings, grupo: "Sistema", acao: "configurar" },
+  { to: "/usuarios", rotulo: "Usuários e Acessos", icone: UserCog, acao: "usuarios" },
 ];
 
 export interface Alerta { texto: string; detalhe?: string; to: string; nivel: "alto" | "medio" }
@@ -59,7 +61,11 @@ export function useAlertas(): Alerta[] {
 }
 
 export function Layout() {
-  const { opm, sessao, toasts, modo, recarregarSessao } = useApp();
+  const { opm, sessao, toasts, modo, recarregarSessao, pode } = useApp();
+  const menu_ = MENU.filter((m) => !m.acao || pode(m.acao));
+  // o título do grupo fica no primeiro item visível do grupo
+  const itens = menu_.map((m) => ({ ...m, grupo: m.grupo ?? (MENU.slice(0, MENU.indexOf(m)).reverse().find((x) => x.grupo)?.grupo) }))
+    .map((m, i, arr) => ({ ...m, grupo: i === 0 || arr[i - 1].grupo !== m.grupo ? m.grupo : undefined }));
   const [menu, setMenu] = useState(false);
   const [sino, setSino] = useState(false);
   const alertas = useAlertas();
@@ -79,7 +85,7 @@ export function Layout() {
 
   const links = (
     <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-      {MENU.map((m) => (
+      {itens.map((m) => (
         <div key={m.to}>
           {m.grupo && <p className="px-3 pb-1 pt-4 text-[10px] font-bold uppercase tracking-[0.14em] text-caqui-claro">{m.grupo}</p>}
           <NavLink to={m.to} end={m.to === "/"} onClick={() => setMenu(false)}
@@ -95,7 +101,8 @@ export function Layout() {
 
   const rodape = (
     <div className="border-t border-white/10 p-3">
-      <p className="truncate px-2 text-xs text-caqui-200">{sessao?.email}</p>
+      <p className="truncate px-2 text-sm font-semibold text-white">{sessao?.nome || sessao?.email}</p>
+      <p className="truncate px-2 text-[11px] text-caqui-200">{sessao?.perfil ? NOME_PERFIL[sessao.perfil] : ""}{sessao?.nome ? ` • ${sessao.email}` : ""}</p>
       <button onClick={async () => { await backend.sair(); await recarregarSessao(); nav("/"); }}
         className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-caqui-100 hover:bg-storm">
         <LogOut className="size-4" /> Sair
@@ -153,6 +160,12 @@ export function Layout() {
             </div>
           )}
         </div>
+        {opm?.tv_ativo && (
+          <a href={`/tv/${opm.tv_token}`} target="_blank" rel="noreferrer" title="Abrir o Modo TV (painel para a TV corporativa)"
+            className="hidden items-center gap-1.5 rounded-lg border border-caqui-200 px-3 py-1.5 text-sm font-semibold text-storm-dark hover:bg-caqui-50 md:flex">
+            <Tv className="size-4" /> Modo TV
+          </a>
+        )}
         <NavLink to="/entregas" className="hidden items-center gap-1.5 rounded-lg bg-caqui px-3 py-1.5 text-sm font-semibold text-white hover:bg-storm md:flex">
           <ClipboardSignature className="size-4" /> Assinaturas
         </NavLink>

@@ -8,6 +8,7 @@ import { mapaPostos, ordenarEfetivo, type MapaPostos } from "@/lib/hierarquia";
 import { statusEfetivo, type Contexto } from "@/lib/status";
 import { baixar, imagemParaDoc } from "@/lib/imagem";
 import type { Cabecalho, Tabela, Texto } from "@/lib/documentos";
+import { pode as podePerfil, type Acao } from "@/lib/permissoes";
 
 type Dados = {
   postos_graduacoes: PostoGrad[];
@@ -62,6 +63,8 @@ interface Ctx extends Dados {
   emitir: (p: PedidoEmissao) => Promise<string | null>;
   toast: (msg: string, tipo?: Toast["tipo"]) => void;
   toasts: Toast[];
+  /** Permissão do perfil logado (Administrador, Chefe do Setor, Auxiliar) */
+  pode: (acao: Acao) => boolean;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -116,7 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const s = await backend.sessao();
       setSessao(s);
-      if (s?.opmId && s.perfil !== "pm") {
+      if (s?.opmId && s.ativo && s.perfil && s.perfil !== "pm") {
         setOpm(await backend.opm());
         await recarregar();
       } else {
@@ -195,9 +198,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [opm, recarregar, toast]);
 
+  const pode = useCallback((a: Acao) => podePerfil(sessao?.ativo ? sessao.perfil : null, a), [sessao]);
+
   const valor: Ctx = {
     ...dados, modo: backend.modo, sessao, opm, carregando, mp, tiposMap, setoresMap, polMap, efetivo, ctxStatus, status, fotoUrl,
-    recarregar, recarregarSessao, salvar, excluir, salvarOpm, emitir, toast, toasts,
+    recarregar, recarregarSessao, salvar, excluir, salvarOpm, emitir, toast, toasts, pode,
   };
   return <AppCtx.Provider value={valor}>{children}</AppCtx.Provider>;
 }

@@ -16,6 +16,8 @@ const Certidoes = lazy(() => import("./pages/Certidoes"));
 const Relatorios = lazy(() => import("./pages/Relatorios"));
 const Configuracoes = lazy(() => import("./pages/Configuracoes"));
 const Portal = lazy(() => import("./pages/Portal"));
+const Usuarios = lazy(() => import("./pages/Usuarios"));
+const ModoTv = lazy(() => import("./pages/ModoTv"));
 
 export default function App() {
   const { sessao, opm, carregando } = useApp();
@@ -24,10 +26,12 @@ export default function App() {
     <Routes>
       {/* Portal público do PM (link enviado por WhatsApp) */}
       <Route path="/portal/:token" element={<Portal />} />
+      {/* Modo TV público (somente leitura) para a TV corporativa */}
+      <Route path="/tv/:token" element={<ModoTv />} />
       <Route path="*" element={
         carregando ? (
           <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
-        ) : !sessao || !opm ? <Login /> : <AreaRestrita />
+        ) : !sessao || !opm || !sessao.ativo ? <Login /> : <AreaRestrita />
       } />
     </Routes>
     </Suspense>
@@ -39,6 +43,7 @@ function Carregando() {
 }
 
 function AreaRestrita() {
+  const { pode } = useApp();
   return (
     <Routes>
       <Route path="/entregas/:id/terminal" element={<EntregaTerminal />} />
@@ -53,7 +58,8 @@ function AreaRestrita() {
         <Route path="entregas/:id" element={<Entregas />} />
         <Route path="certidoes" element={<Certidoes />} />
         <Route path="relatorios" element={<Relatorios />} />
-        <Route path="configuracoes" element={<Configuracoes />} />
+        <Route path="configuracoes" element={pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />} />
+        <Route path="usuarios" element={pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

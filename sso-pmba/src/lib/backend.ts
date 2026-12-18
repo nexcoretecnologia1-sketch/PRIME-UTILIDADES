@@ -1,12 +1,13 @@
 // Camada de dados: Supabase (produção) ou navegador (modo demonstração).
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
-  Carimbo, DocumentoEmitido, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
-  ResultadoAssinatura, Sessao, TableName, Tabelas,
+  Carimbo, Convite, DocumentoEmitido, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
+  ResultadoAssinatura, Sessao, TableName, Tabelas, TvPainel, Usuario,
 } from "./types";
-import { criarDemo, type DemoDB } from "./demoSeed";
-import { addDias, soDigitos, uid } from "./format";
+import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
+import { addDias, hojeISO, soDigitos, uid } from "./format";
 import { lerArquivo } from "./imagem";
+import { feriasFim, statusEfetivo, statusFerias } from "./status";
 
 export interface Backend {
   modo: "supabase" | "demo";
@@ -34,6 +35,14 @@ export interface Backend {
   portalEnviar(token: string, dados: Record<string, unknown>): Promise<string>;
   portalEnviarFoto(opmId: string, arquivo: Blob): Promise<string>;
   portalAssinar(token: string, matricula: string, cpf: string, itemId: string, pin: string): Promise<ResultadoAssinatura>;
+  // Usuários e acessos (Administrador)
+  listarUsuarios(): Promise<{ usuarios: Usuario[]; convites: Convite[] }>;
+  convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<void>;
+  removerConvite(id: string): Promise<void>;
+  alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>): Promise<void>;
+  removerUsuario(id: string): Promise<void>;
+  // Modo TV (público, somente leitura)
+  tvPainel(token: string): Promise<TvPainel | null>;
 }
 
 // Colunas calculadas pelo banco (não podem ser gravadas)
@@ -62,9 +71,16 @@ class SupabaseBackend implements Backend {
     const { data } = await this.sb.auth.getSession();
     const u = data.session?.user;
     if (!u) return null;
-    const { data: perfil } = await this.sb.from("usuarios").select("opm_id, perfil").eq("id", u.id).maybeSingle();
+    const ler = () => this.sb.from("usuarios").select("opm_id, perfil, nome, ativo").eq("id", u.id).maybeSingle();
+    let { data: perfil } = await ler();
+    if (!perfil) {
+      // convidado pelo Administrador? vincula automaticamente à OPM do convite
+      const { data: opmConvite } = await this.sb.rpc("aceitar_convite");
+      if (opmConvite) ({ data: perfil } = await ler());
+    }
     this.opmId = perfil?.opm_id ?? null;
-    return { userId: u.id, email: u.email ?? "", opmId: this.opmId, perfil: (perfil?.perfil as Perfil) ?? null };
+    return { userId: u.id, email: u.email ?? "", nome: perfil?.nome ?? null, opmId: this.opmId,
+      perfil: (perfil?.perfil as Perfil) ?? null, ativo: perfil?.ativo ?? true };
   }
   async entrar(email: string, senha: string) {
     const { error } = await this.sb.auth.signInWithPassword({ email, password: senha });
@@ -187,6 +203,38 @@ class SupabaseBackend implements Backend {
     if (error) return { erro: error.message };
     return data as ResultadoAssinatura;
   }
+  async listarUsuarios() {
+    const [u, c] = await Promise.all([
+      this.sb.from("usuarios").select("id, opm_id, nome, email, perfil, ativo, created_at").neq("perfil", "pm").order("created_at"),
+      this.sb.from("usuarios_convites").select("*").order("created_at"),
+    ]);
+    if (u.error) throw traduzErro(u.error);
+    if (c.error) throw traduzErro(c.error);
+    return { usuarios: u.data as Usuario[], convites: c.data as Convite[] };
+  }
+  async convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) {
+    const email = c.email.trim().toLowerCase();
+    const { error } = await this.sb.from("usuarios_convites").insert({ ...c, email, opm_id: this.opmId });
+    if (error) throw error.code === "23505" ? new Error("Já existe convite para este e-mail.") : traduzErro(error);
+  }
+  async removerConvite(id: string) {
+    const { error } = await this.sb.from("usuarios_convites").delete().eq("id", id);
+    if (error) throw traduzErro(error);
+  }
+  async alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>) {
+    const { data, error } = await this.sb.from("usuarios").update(patch).eq("id", id).select("id");
+    if (error) throw traduzErro(error);
+    if (!data?.length) throw new Error("Sem permissão para alterar este usuário.");
+  }
+  async removerUsuario(id: string) {
+    const { error } = await this.sb.from("usuarios").delete().eq("id", id);
+    if (error) throw traduzErro(error);
+  }
+  async tvPainel(token: string) {
+    const { data, error } = await this.sb.rpc("tv_painel", { p_token: token });
+    if (error) throw error;
+    return (data as TvPainel) ?? null;
+  }
 }
 
 function traduzErro(e: { message: string; code?: string }) {
@@ -213,6 +261,11 @@ class DemoBackend implements Backend {
   constructor() {
     const salvo = localStorage.getItem(CHAVE);
     this.db = salvo ? (JSON.parse(salvo) as DemoDB) : criarDemo();
+    // demonstrações gravadas antes dos perfis/Modo TV
+    this.db.usuarios ??= usuariosDemo(this.db.opm.id);
+    this.db.convites ??= [];
+    this.db.opm.tv_token ??= "demo-tv";
+    this.db.opm.tv_ativo ??= true;
     this.pronto = salvo ? Promise.resolve() : this.semearPins();
   }
   private async semearPins() {
@@ -239,16 +292,22 @@ class DemoBackend implements Backend {
 
   async sessao(): Promise<Sessao | null> {
     await this.pronto;
-    return sessionStorage.getItem("sso-demo-sessao")
-      ? { userId: "demo", email: "gestor@demo", opmId: this.db.opm.id, perfil: "admin" }
-      : null;
+    const id = sessionStorage.getItem("sso-demo-sessao");
+    const u = this.db.usuarios.find((x) => x.id === id);
+    return u ? { userId: u.id, email: u.email ?? "", nome: u.nome, opmId: this.db.opm.id, perfil: u.perfil, ativo: u.ativo } : null;
   }
-  async entrar() { sessionStorage.setItem("sso-demo-sessao", "1"); }
-  async cadastrar() { sessionStorage.setItem("sso-demo-sessao", "1"); }
+  /** Na demonstração o e-mail escolhe o usuário fictício (Administrador, Chefe ou Auxiliar). */
+  async entrar(email: string) {
+    const u = this.db.usuarios.find((x) => x.email === email.trim().toLowerCase()) ?? this.db.usuarios.find((x) => x.perfil === "admin")!;
+    if (!u.ativo) throw new Error("Acesso desativado pelo Administrador.");
+    sessionStorage.setItem("sso-demo-sessao", u.id);
+  }
+  async cadastrar(email: string) { await this.entrar(email); }
   async sair() { sessionStorage.removeItem("sso-demo-sessao"); }
   async criarOpmInicial() {}
   async opm() { return structuredClone(this.db.opm); }
   async salvarOpm(patch: Partial<Opm>) {
+    if (this.perfilAtual() !== "admin") throw new Error("Apenas o Administrador altera as configurações da OPM.");
     this.db.opm = { ...this.db.opm, ...patch, id: this.db.opm.id };
     this.gravar();
     return structuredClone(this.db.opm);
@@ -295,7 +354,13 @@ class DemoBackend implements Backend {
     }
     this.gravar();
   }
+  private perfilAtual() {
+    return this.db.usuarios.find((x) => x.id === sessionStorage.getItem("sso-demo-sessao"))?.perfil ?? null;
+  }
   async excluir(t: TableName, id: string) {
+    const pf = this.perfilAtual();
+    const soAdmin = t === "postos_graduacoes" || t === "setores" || t === "documentos_emitidos";
+    if (soAdmin ? pf !== "admin" : pf !== "admin" && pf !== "chefe") throw new Error("Seu perfil não permite excluir este registro.");
     if (t === "tipos_afastamento" && this.db.afastamentos.some((a) => a.tipo_id === id)) {
       throw new Error("Registro em uso por outros dados; não pode ser excluído.");
     }
@@ -443,6 +508,104 @@ class DemoBackend implements Backend {
     const item = this.db.entregas_itens.find((i) => i.id === itemId);
     if (!p || !item || item.policial_id !== p.id) return { erro: "Acesso negado" };
     return this.assinar(itemId, pin, "link");
+  }
+
+  // ---- usuários e acessos (mesmas regras do banco) ----
+  private exigirAdmin() {
+    const u = this.db.usuarios.find((x) => x.id === sessionStorage.getItem("sso-demo-sessao"));
+    if (!u || u.perfil !== "admin" || !u.ativo) throw new Error("Apenas o Administrador gerencia usuários.");
+    return u;
+  }
+  async listarUsuarios() {
+    return structuredClone({ usuarios: this.db.usuarios, convites: this.db.convites });
+  }
+  async convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) {
+    this.exigirAdmin();
+    const email = c.email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error("E-mail inválido.");
+    if (this.db.convites.some((x) => x.email === email)) throw new Error("Já existe convite para este e-mail.");
+    if (this.db.usuarios.some((x) => x.email === email)) throw new Error("Este e-mail já tem acesso.");
+    this.db.convites.push({ id: uid(), opm_id: this.db.opm.id, email, nome: c.nome || null, perfil: c.perfil, created_at: new Date().toISOString() });
+    this.gravar();
+  }
+  async removerConvite(id: string) {
+    this.exigirAdmin();
+    this.db.convites = this.db.convites.filter((x) => x.id !== id);
+    this.gravar();
+  }
+  private garantirAdmin(semId: string, novo?: Partial<Usuario>) {
+    const alvo = this.db.usuarios.find((x) => x.id === semId)!;
+    const perdeAdmin = alvo.perfil === "admin" && alvo.ativo && (!novo || (novo.perfil && novo.perfil !== "admin") || novo.ativo === false);
+    if (perdeAdmin && !this.db.usuarios.some((x) => x.id !== semId && x.perfil === "admin" && x.ativo)) {
+      throw new Error("A unidade precisa de pelo menos um Administrador ativo");
+    }
+  }
+  async alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>) {
+    this.exigirAdmin();
+    this.garantirAdmin(id, patch);
+    Object.assign(this.db.usuarios.find((x) => x.id === id)!, patch);
+    this.gravar();
+  }
+  async removerUsuario(id: string) {
+    const eu = this.exigirAdmin();
+    if (eu.id === id) throw new Error("Você não pode remover o próprio acesso.");
+    this.garantirAdmin(id);
+    this.db.usuarios = this.db.usuarios.filter((x) => x.id !== id);
+    this.gravar();
+  }
+
+  // ---- Modo TV (espelha public.tv_painel) ----
+  async tvPainel(token: string): Promise<TvPainel | null> {
+    await this.pronto;
+    const o = this.db.opm;
+    if (token !== o.tv_token || !o.tv_ativo) return null;
+    const hoje = hojeISO();
+    const postos = new Map(this.db.postos_graduacoes.map((p) => [p.id, p]));
+    const setores = new Map(this.db.setores.map((x) => [x.id, x]));
+    const ctx = { afastamentos: this.db.afastamentos, ferias: this.db.ferias, tipos: new Map(this.db.tipos_afastamento.map((t) => [t.id, t])) };
+    const pol = this.db.policiais.filter((p) => p.situacao_cadastro === "aprovado").map((p) => {
+      const g = postos.get(p.posto_id ?? "");
+      return { p, nome: p.nome_guerra || p.nome_completo, posto: g?.sigla ?? null, peso: g?.peso ?? 999, status: statusEfetivo(p, ctx, hoje) };
+    });
+    const porId = new Map(pol.map((x) => [x.p.id, x]));
+    const agrupar = <K,>(chave: (x: (typeof pol)[number]) => K) => {
+      const m = new Map<K, { total: number; prontos: number; peso: number }>();
+      for (const x of pol) {
+        const k = chave(x), r = m.get(k) ?? { total: 0, prontos: 0, peso: x.peso };
+        r.total += 1; if (x.status === "Ativo") r.prontos += 1; m.set(k, r);
+      }
+      return [...m.entries()];
+    };
+    const status: Record<string, number> = {};
+    pol.forEach((x) => { status[x.status] = (status[x.status] ?? 0) + 1; });
+    const mes = hoje.slice(5, 7), lim30 = addDias(hoje, 30), lim7 = addDias(hoje, 7);
+    const retornos: TvPainel["retornos"] = [];
+    for (const a of this.db.afastamentos) {
+      const x = porId.get(a.policial_id), d = addDias(a.data_fim, 1);
+      if (x && d >= hoje && d <= lim7) retornos.push({ posto: x.posto, nome: x.nome, data: d });
+    }
+    const ferias: TvPainel["ferias"] = [];
+    for (const f of this.db.ferias) {
+      const x = porId.get(f.policial_id), st = statusFerias(f, hoje);
+      if (!x || !f.data_inicio || (st !== "Programado" && st !== "Em Férias")) continue;
+      const fim = feriasFim(f)!, ret = addDias(fim, 1);
+      if (fim >= hoje && f.data_inicio <= lim30) ferias.push({ posto: x.posto, nome: x.nome, inicio: f.data_inicio, fim, em_gozo: st === "Em Férias" });
+      if (ret >= hoje && ret <= lim7) retornos.push({ posto: x.posto, nome: x.nome, data: ret });
+    }
+    const peso = (n: string) => pol.find((x) => x.nome === n)?.peso ?? 999;
+    return {
+      opm: { sistema_sigla: o.sistema_sigla, sistema_nome: o.sistema_nome, nome_oficial: o.nome_oficial, sigla: o.sigla, cpr: o.cpr,
+        instituicao: o.instituicao, logo_url: o.logo_url, brasao_url: o.brasao_url },
+      gerado_em: new Date().toISOString(), hoje, status,
+      postos: agrupar((x) => x.posto).sort((a, b) => a[1].peso - b[1].peso).map(([sigla, r]) => ({ sigla, total: r.total, prontos: r.prontos })),
+      setores: agrupar((x) => setores.get(x.p.setor_id ?? "")?.nome ?? "Sem setor").sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))
+        .map(([nome, r]) => ({ nome, total: r.total, prontos: r.prontos })),
+      aniversariantes: pol.filter((x) => x.p.data_nascimento?.slice(5, 7) === mes)
+        .map((x) => ({ posto: x.posto, nome: x.nome, dia: Number(x.p.data_nascimento!.slice(8, 10)), peso: x.peso }))
+        .sort((a, b) => a.dia - b.dia || a.peso - b.peso).map(({ peso: _p, ...r }) => { void _p; return r; }),
+      ferias: ferias.sort((a, b) => a.inicio.localeCompare(b.inicio) || peso(a.nome) - peso(b.nome)),
+      retornos: retornos.sort((a, b) => a.data.localeCompare(b.data) || peso(a.nome) - peso(b.nome)),
+    };
   }
 }
 

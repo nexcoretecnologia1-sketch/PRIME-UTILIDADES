@@ -1,5 +1,5 @@
 // Dados FICTÍCIOS para o modo demonstração (nenhum dado real).
-import type { Afastamento, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad, Setor, TipoAfastamento } from "./types";
+import type { Afastamento, Convite, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad, Setor, TipoAfastamento, Usuario } from "./types";
 import { POSTOS_PADRAO } from "./hierarquia";
 import { MODELOS_PADRAO } from "./modelos";
 import { addDias, hojeISO, uid } from "./format";
@@ -17,6 +17,8 @@ export interface DemoDB {
   modelos_documentos: ModeloDocumento[];
   documentos_emitidos: import("./types").DocumentoEmitido[];
   pins: Record<string, { hash: string; salt: string; tentativas: number; bloqueado_ate: string | null }>;
+  usuarios: Usuario[];
+  convites: Convite[];
   numeracao: Record<string, number>;
 }
 
@@ -61,6 +63,8 @@ export function criarDemo(): DemoDB {
     cet_percentuais: [10, 15, 20, 25, 30],
     portal_token: "demo",
     portal_ativo: true,
+    tv_token: "demo-tv",
+    tv_ativo: true,
     rodape_texto: "Documento gerado eletronicamente pelo SSO — dados fictícios de demonstração.",
   };
   const postos: PostoGrad[] = POSTOS_PADRAO.map((p) => ({ ...p, id: uid(), opm_id: opmId }));
@@ -164,5 +168,15 @@ export function criarDemo(): DemoDB {
     entregas_lotes: [lote], entregas_itens: itens,
     modelos_documentos: MODELOS_PADRAO.map((m) => ({ ...m, id: uid(), opm_id: opmId })),
     documentos_emitidos: [], pins: {}, numeracao: {},
+    usuarios: usuariosDemo(opmId), convites: [],
   };
+}
+
+/** Usuários fictícios: um de cada perfil, para testar as permissões na demonstração. */
+export function usuariosDemo(opmId: string): Usuario[] {
+  return [
+    { id: "demo-admin", opm_id: opmId, nome: "ADMINISTRADOR (DEMO)", email: "admin@demo", perfil: "admin", ativo: true },
+    { id: "demo-chefe", opm_id: opmId, nome: "CHEFE DA P1 (DEMO)", email: "chefe@demo", perfil: "chefe", ativo: true },
+    { id: "demo-aux", opm_id: opmId, nome: "AUXILIAR DA P1 (DEMO)", email: "auxiliar@demo", perfil: "auxiliar", ativo: true },
+  ];
 }

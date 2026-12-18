@@ -6,7 +6,8 @@ Script completo e idempotente: [`supabase/schema.sql`](../supabase/schema.sql).
 
 ```mermaid
 erDiagram
-  opm ||--o{ usuarios : "gestores e PMs"
+  opm ||--o{ usuarios : "administrador, chefe, auxiliares"
+  opm ||--o{ usuarios_convites : "convites pendentes"
   opm ||--o{ postos_graduacoes : "precedência (peso)"
   opm ||--o{ setores : ""
   opm ||--o{ tipos_afastamento : ""
@@ -31,8 +32,9 @@ erDiagram
 
 | Tabela | Finalidade | Campos-chave |
 |---|---|---|
-| `opm` | Unidade e **padrão único de documentos** | sistema_sigla/nome (editáveis), CPR, nome oficial, sigla, endereço, contatos, `logo_url`, `brasao_url`, comandante e chefe da P1, `cet_percentuais[]`, `portal_token`, `rodape_texto` |
-| `usuarios` | Vincula o login (Supabase Auth) à OPM e ao perfil | `perfil` = admin / gestor / pm, `policial_id` |
+| `opm` | Unidade e **padrão único de documentos** | sistema_sigla/nome (editáveis), CPR, nome oficial, sigla, endereço, contatos, `logo_url`, `brasao_url`, comandante e chefe da P1, `cet_percentuais[]`, `portal_token`, `tv_token`, `tv_ativo`, `rodape_texto` |
+| `usuarios` | Vincula o login (Supabase Auth) à OPM e ao perfil | `perfil` = admin (Administrador) / chefe (Chefe do Setor) / auxiliar / pm, `ativo`, `email`, `policial_id` |
+| `usuarios_convites` | Convites do Administrador | `email` (único, minúsculo), `nome`, `perfil`; consumido por `aceitar_convite()` |
 | `postos_graduacoes` | Hierarquia editável | `sigla`, `peso` (menor = mais alto), `ativo` |
 | `setores` | Locais de trabalho configuráveis | Pelotão, Sede, P1, P3, P4, SPO, Guarnição/VTR… |
 | `tipos_afastamento` | Categorias dinâmicas | `status_resultante` (vai para o Pecúlio), `cor`, `sistema` |
@@ -51,19 +53,32 @@ erDiagram
 
 | Função | Quem usa | O que faz |
 |---|---|---|
-| `criar_opm_inicial(nome, sigla)` | primeiro login | Cria a OPM (com postos PMBA, setores, tipos e modelos via trigger) e torna o usuário admin |
+| `criar_opm_inicial(nome, sigla)` | primeiro login | Cria a OPM (com postos PMBA, setores, tipos e modelos via trigger) e torna o usuário Administrador |
+| `aceitar_convite()` | login de convidado | Vincula o usuário (e-mail confirmado) à OPM e ao perfil do convite |
+| `tv_painel(token)` | anônimo (TV) | Resumo do efetivo para o Modo TV: totais por status, posto e setor, aniversariantes, férias e retornos |
 | `portal_info(token)` | anônimo | Dados públicos da OPM + postos + setores para o formulário |
 | `portal_acessar(token, matrícula, cpf)` | anônimo | Devolve o cadastro, as férias e as entregas pendentes do próprio PM |
 | `portal_enviar(token, dados)` | anônimo | Insere/atualiza o PM como **Aguardando Conferência RH**, grava o PIN (bcrypt) e as 3 opções de férias |
-| `assinar_recebimento(item, pin)` | gestor (terminal) | Valida o PIN e grava o carimbo com hash |
+| `assinar_recebimento(item, pin)` | operador (terminal) | Valida o PIN e grava o carimbo com hash |
 | `portal_assinar(token, mat, cpf, item, pin)` | anônimo | Assinatura pelo link individual |
-| `redefinir_pin(policial, pin)` | gestor | PIN temporário |
-| `registrar_documento(tipo, título, formato, policial)` | gestor | Próximo número de controle |
+| `redefinir_pin(policial, pin)` | operador | PIN temporário |
+| `registrar_documento(tipo, título, formato, policial)` | operador | Próximo número de controle |
 | `atualizar_status_funcional()` | trigger + pg_cron diário | Programado → Em Férias → Concluído; status do Pecúlio pelo afastamento vigente |
 
 ## Segurança
 
-- **RLS** em todas as tabelas: o gestor só vê a **própria OPM** (`current_opm_id()`); o perfil `pm` só lê os próprios registros.
+- **RLS** em todas as tabelas: cada usuário só vê a **própria OPM** (`current_opm_id()`); o perfil `pm` só lê os próprios registros.
+- **Perfis** (usuário precisa estar `ativo`):
+
+  | Ação | Administrador | Chefe do Setor | Auxiliar |
+  |---|:-:|:-:|:-:|
+  | Ler, incluir e alterar dados do RH (Pecúlio, férias, afastamentos, entregas, modelos, tipos) | ✔ | ✔ | ✔ |
+  | Excluir esses registros (`pode_excluir()`) | ✔ | ✔ | — |
+  | Configurações da OPM, postos, setores, Portal e Modo TV (`is_admin()`) | ✔ | — | — |
+  | Usuários, convites e histórico de documentos | ✔ | — | — |
+
+- O trigger `t_usuarios_guarda` impede ficar sem Administrador ativo e impede mover usuários entre OPMs.
+- `_status_manual()`: a automação de status mantém À Disposição, Agregado, Reserva Remunerada e Inativo quando não há afastamento/férias vigente.
 - O PIN nunca sai do banco. Após 5 erros, a assinatura fica bloqueada por 15 minutos.
 - O trigger `t_protege_carimbo` impede gravar assinatura/hash fora da função de assinatura.
 - Storage: `fotos` é **privado** (URLs assinadas por 8 h; o portal só pode *enviar* para `pendentes/<opm>/`). `institucional` (logo e brasão) é público.

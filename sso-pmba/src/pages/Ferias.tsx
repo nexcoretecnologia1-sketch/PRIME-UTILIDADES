@@ -175,7 +175,7 @@ export default function Ferias() {
 }
 
 function AnaliseFerias({ f, carga, limite, aoFechar }: { f: TFerias; carga: { prog: number; ped: number }[]; limite: number; aoFechar: () => void }) {
-  const { polMap, mp, salvar, excluir, toast } = useApp();
+  const { polMap, mp, salvar, excluir, toast, pode } = useApp();
   const p = polMap.get(f.policial_id);
   const primeira = PARCELAMENTOS.find((x) => x.v === f.parcelamento)?.primeira ?? 30;
   const inicioPadrao = (o?: OpcaoFerias) => o?.inicio ?? (o ? `${f.exercicio}-${String(o.mes).padStart(2, "0")}-01` : "");
@@ -202,7 +202,7 @@ function AnaliseFerias({ f, carga, limite, aoFechar }: { f: TFerias; carga: { pr
   return (
     <Modal aberto aoFechar={aoFechar} titulo={`Análise de férias — ${mp.get(p?.posto_id ?? "")?.sigla ?? ""} ${p?.nome_guerra ?? p?.nome_completo ?? ""}`}
       rodape={<>
-        <Botao variante="perigo" className="mr-auto" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir esta solicitação?")) { await excluir("ferias", f.id); aoFechar(); } }}>Excluir</Botao>
+        {pode("excluir") ? <Botao variante="perigo" className="mr-auto" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir esta solicitação?")) { await excluir("ferias", f.id); aoFechar(); } }}>Excluir</Botao> : <span className="mr-auto" />}
         <Botao variante="secundario" carregando={salvando} onClick={() => confirmarProg("Indeferido")}>Indeferir</Botao>
         <Botao icone={<CalendarCheck2 className="size-4" />} carregando={salvando} onClick={() => confirmarProg("Programado")}>Confirmar programação</Botao>
       </>}>

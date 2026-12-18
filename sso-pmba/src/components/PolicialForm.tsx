@@ -21,7 +21,7 @@ export function novoPolicial(): Partial<Policial> {
 type Aba = "pessoal" | "contato" | "lotacao" | "gratificacoes" | "assinatura";
 
 export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial> | null; aoFechar: () => void }) {
-  const { postos_graduacoes, setores, opm, efetivo, mp, salvar, excluir, toast, fotoUrl, status } = useApp();
+  const { postos_graduacoes, setores, opm, efetivo, mp, salvar, excluir, toast, fotoUrl, status, pode } = useApp();
   const [p, setP] = useState<Partial<Policial>>(() => inicial ?? novoPolicial());
   const [aba, setAba] = useState<Aba>("pessoal");
   const [salvando, setSalvando] = useState(false);
@@ -92,7 +92,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
     <Modal aberto aoFechar={aoFechar} largura="max-w-4xl"
       titulo={editando ? `${mp.get(p.posto_id ?? "")?.sigla ?? ""} ${p.nome_completo}` : "Novo policial militar"}
       rodape={<>
-        {editando && <Botao variante="perigo" icone={<Trash2 className="size-4" />} onClick={remover} className="mr-auto">Excluir</Botao>}
+        {editando && pode("excluir") ? <Botao variante="perigo" icone={<Trash2 className="size-4" />} onClick={remover} className="mr-auto">Excluir</Botao> : <span className="mr-auto" />}
         <Botao variante="secundario" onClick={aoFechar}>Cancelar</Botao>
         {p.situacao_cadastro === "aguardando_conferencia" && (
           <Botao variante="escuro" carregando={salvando} onClick={() => gravar(true)}>Conferir e aprovar</Botao>

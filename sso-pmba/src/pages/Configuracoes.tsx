@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Copy, FileCheck2, Link2, ListOrdered, MapPinned, Medal, MessageCircle, Percent, Plus, RefreshCw, Save, Settings, Trash2, Upload } from "lucide-react";
+import { Building2, Copy, FileCheck2, Link2, ListOrdered, MapPinned, Medal, MessageCircle, Percent, Plus, RefreshCw, Save, Settings, Trash2, Tv, Upload, ExternalLink } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Opm, PostoGrad } from "@/lib/types";
 import { Abas, Botao, Campo, Cartao, Cabecalho, Chave, Entrada, Selo, confirmar } from "@/components/ui";
@@ -8,7 +8,7 @@ import { backend } from "@/lib/backend";
 import { reduzirLogo } from "@/lib/imagem";
 import { fmtDataHora } from "@/lib/format";
 
-type Aba = "unidade" | "documentos" | "postos" | "setores" | "cet" | "portal";
+type Aba = "unidade" | "documentos" | "postos" | "setores" | "cet" | "portal" | "tv";
 
 export default function Configuracoes() {
   const [aba, setAba] = useState<Aba>("unidade");
@@ -22,6 +22,7 @@ export default function Configuracoes() {
         { id: "setores", rotulo: "Setores", icone: <MapPinned className="size-4" /> },
         { id: "cet", rotulo: "Percentuais de CET", icone: <Percent className="size-4" /> },
         { id: "portal", rotulo: "Portal do PM", icone: <Link2 className="size-4" /> },
+        { id: "tv", rotulo: "Modo TV", icone: <Tv className="size-4" /> },
       ]} />
       {aba === "unidade" && <Unidade />}
       {aba === "documentos" && <PadraoDocumentos />}
@@ -29,6 +30,7 @@ export default function Configuracoes() {
       {aba === "setores" && <Setores />}
       {aba === "cet" && <Cet />}
       {aba === "portal" && <Portal />}
+      {aba === "tv" && <ModoTv />}
     </>
   );
 }
@@ -283,6 +285,86 @@ function Portal() {
         <pre className="whitespace-pre-wrap rounded-xl bg-[#e7f6ec] p-4 font-sans text-sm text-storm-dark">{msg}</pre>
         <p className="mt-3 text-xs text-caqui-claro">Os envios entram como “Aguardando Conferência RH” no Pecúlio, já posicionados na ordem hierárquica. O gestor aprova com 1 clique.</p>
       </Cartao>
+    </div>
+  );
+}
+
+const PAINEIS_TV = [
+  { id: "efetivo", rotulo: "Efetivo hoje (prontos, férias, afastados, por posto)" },
+  { id: "setores", rotulo: "Prontidão por setor" },
+  { id: "aniversariantes", rotulo: "Aniversariantes do mês" },
+  { id: "ferias", rotulo: "Férias e retornos" },
+];
+
+function ModoTv() {
+  const { opm, salvarOpm, toast } = useApp();
+  const [sel, setSel] = useState<string[]>(PAINEIS_TV.map((p) => p.id));
+  const [tempo, setTempo] = useState(15);
+  if (!opm) return null;
+  const params = new URLSearchParams();
+  if (sel.length && sel.length < PAINEIS_TV.length) params.set("painel", sel.join(","));
+  if (tempo !== 15) params.set("tempo", String(tempo));
+  const link = `${location.origin}/tv/${opm.tv_token}${params.size ? `?${params}` : ""}`;
+  const duracao = Math.max(30, (sel.length || PAINEIS_TV.length) * tempo);
+  return (
+    <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
+      <Cartao titulo="Painel para a TV corporativa" sub="Página pública, somente leitura, em 16:9 e com rotação automática">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-fundo p-3">
+          <Chave rotulo={opm.tv_ativo ? "Modo TV ativo" : "Modo TV desativado"} marcado={opm.tv_ativo} onChange={(v) => salvarOpm({ tv_ativo: v })} />
+          <Botao variante="perigo" className="!py-1.5" icone={<RefreshCw className="size-4" />} onClick={async () => {
+            if (!confirmar("Gerar novo link da TV? O link atual para de funcionar e precisará ser trocado no slide da TV.")) return;
+            const b = crypto.getRandomValues(new Uint8Array(12));
+            await salvarOpm({ tv_token: [...b].map((x) => x.toString(16).padStart(2, "0")).join("") });
+            toast("Novo link da TV gerado.");
+          }}>Gerar novo link</Botao>
+        </div>
+        <p className="rotulo">Painéis exibidos</p>
+        <div className="mb-4 grid gap-2 sm:grid-cols-2">
+          {PAINEIS_TV.map((p) => (
+            <label key={p.id} className="flex items-center gap-2 rounded-lg border border-caqui-100 px-3 py-2 text-sm">
+              <input type="checkbox" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} />
+              {p.rotulo}
+            </label>
+          ))}
+        </div>
+        <Campo rotulo="Tempo de cada painel (segundos)" className="mb-4 max-w-xs">
+          <Entrada type="number" min={5} max={120} value={tempo} onChange={(e) => setTempo(Number(e.target.value) || 15)} />
+        </Campo>
+        <p className="rotulo">Link para a TV</p>
+        <div className="flex gap-2">
+          <Entrada readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Link do Modo TV" />
+          <Botao variante="secundario" icone={<Copy className="size-4" />} onClick={async () => { await navigator.clipboard.writeText(link); toast("Link da TV copiado."); }}>Copiar</Botao>
+          <a href={link} target="_blank" rel="noreferrer"><Botao variante="secundario" icone={<ExternalLink className="size-4" />}>Abrir</Botao></a>
+        </div>
+        {!opm.tv_ativo && <p className="mt-2 text-sm text-amber-800">Ative o Modo TV para o link funcionar.</p>}
+        {opm.tv_ativo && (
+          <div className="mt-5 overflow-hidden rounded-xl border border-caqui-200 bg-black" style={{ aspectRatio: "16 / 9" }}>
+            <iframe title="Prévia do Modo TV" src={link} className="size-full" />
+          </div>
+        )}
+      </Cartao>
+      <div className="space-y-5">
+        <Cartao titulo="Como exibir na TV corporativa">
+          <ol className="list-decimal space-y-2 pl-5 text-sm text-storm">
+            <li>Copie o link ao lado.</li>
+            <li>No <strong>Painel Digital (TV corporativa)</strong>, clique em <em>Entrar no painel</em> com o PIN da Administração.</li>
+            <li>Adicione um slide do tipo <strong>“App / página web”</strong> e cole o link.</li>
+            <li>Defina a duração do slide em <strong>{duracao} segundos</strong> ou mais, para passar por todos os painéis escolhidos.</li>
+            <li>Salve. A TV passa a mostrar o efetivo do dia, atualizado sozinho a cada 5 minutos.</li>
+          </ol>
+          <p className="mt-3 text-xs text-caqui-claro">Prefere um painel por slide? Marque só um painel, copie o link e repita para os demais.</p>
+        </Cartao>
+        <Cartao titulo="O que a TV mostra (e o que não mostra)">
+          <ul className="space-y-1.5 text-sm text-storm">
+            <li>✔ Totais de prontos, férias e afastados; por posto e por setor.</li>
+            <li>✔ Aniversariantes do mês (posto e nome de guerra).</li>
+            <li>✔ Férias em gozo, próximas férias e retornos da semana.</li>
+            <li>✘ Não mostra CPF, matrícula, telefone, endereço nem fotos.</li>
+            <li>✘ Não mostra o <strong>motivo</strong> do afastamento de cada policial (só totais por tipo).</li>
+          </ul>
+          <p className="mt-3 text-xs text-caqui-claro">Qualquer pessoa com o link vê esse resumo. Se o link vazar, gere um novo.</p>
+        </Cartao>
+      </div>
     </div>
   );
 }

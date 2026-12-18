@@ -107,7 +107,7 @@ export default function Afastamentos() {
 }
 
 function FormAfastamento({ inicial, aoFechar }: { inicial: Partial<Afastamento>; aoFechar: () => void }) {
-  const { efetivo, mp, tipos_afastamento, salvar, excluir, toast } = useApp();
+  const { efetivo, mp, tipos_afastamento, salvar, excluir, toast, pode } = useApp();
   const [a, setA] = useState<Partial<Afastamento>>(inicial);
   const [dias, setDias] = useState<number | "">(inicial.data_inicio && inicial.data_fim ? diffDias(inicial.data_inicio, inicial.data_fim) + 1 : "");
   const set = (k: keyof Afastamento, v: string | null) => setA((x) => ({ ...x, [k]: v }));
@@ -121,7 +121,7 @@ function FormAfastamento({ inicial, aoFechar }: { inicial: Partial<Afastamento>;
   return (
     <Modal aberto aoFechar={aoFechar} titulo={a.id ? "Editar afastamento" : "Novo afastamento"}
       rodape={<>
-        {a.id && <Botao variante="perigo" className="mr-auto" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir este afastamento?")) { await excluir("afastamentos", a.id!); aoFechar(); } }}>Excluir</Botao>}
+        {a.id && pode("excluir") && <Botao variante="perigo" className="mr-auto" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir este afastamento?")) { await excluir("afastamentos", a.id!); aoFechar(); } }}>Excluir</Botao>}
         <Botao onClick={gravar}>Salvar</Botao>
       </>}>
       <div className="grid gap-4 sm:grid-cols-6">
@@ -149,7 +149,7 @@ function FormAfastamento({ inicial, aoFechar }: { inicial: Partial<Afastamento>;
 }
 
 function TiposAfastamento({ aoFechar }: { aoFechar: () => void }) {
-  const { tipos_afastamento, salvar, excluir, toast } = useApp();
+  const { tipos_afastamento, salvar, excluir, toast, pode } = useApp();
   const [novo, setNovo] = useState<Partial<TipoAfastamento>>({ nome: "", status_resultante: "", cor: "#90816A", sistema: false });
   const add = async () => {
     if (!novo.nome?.trim()) return toast("Informe o nome.", "erro");
@@ -163,7 +163,7 @@ function TiposAfastamento({ aoFechar }: { aoFechar: () => void }) {
           <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-sm">
             <span className="size-3 rounded-full" style={{ background: t.cor }} />
             <span className="flex-1"><strong>{t.nome}</strong><span className="block text-xs text-caqui-claro">Status no Pecúlio: {t.status_resultante}</span></span>
-            {t.sistema ? <Selo cor="bg-fundo text-storm ring-caqui-100">padrão</Selo> : (
+            {t.sistema ? <Selo cor="bg-fundo text-storm ring-caqui-100">padrão</Selo> : pode("excluir") && (
               <button className="text-red-700" aria-label={`Excluir ${t.nome}`} onClick={async () => { try { await excluir("tipos_afastamento", t.id); } catch (e) { toast((e as Error).message, "erro"); } }}><Trash2 className="size-4" /></button>
             )}
           </li>

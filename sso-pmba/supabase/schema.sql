@@ -36,14 +36,46 @@ create table if not exists public.opm (
   updated_at            timestamptz not null default now()
 );
 
+-- Modo TV (painel público somente leitura para a TV corporativa)
+alter table public.opm add column if not exists tv_token text unique default encode(gen_random_bytes(12), 'hex');
+alter table public.opm add column if not exists tv_ativo boolean not null default false;
+update public.opm set tv_token = encode(gen_random_bytes(12), 'hex') where tv_token is null;
+alter table public.opm alter column tv_token set not null;
+
 -- Perfis de acesso (1 usuário do Supabase Auth -> 1 OPM)
+--   admin    = Administrador: gerencia o sistema (configurações da OPM, usuários e acessos) e opera tudo
+--   chefe    = Chefe do Setor: gerencia e opera (inclui excluir registros)
+--   auxiliar = Auxiliar: opera (cadastra, altera, aprova, emite), sem excluir registros
+--   pm       = policial (reservado; o PM usa o Portal por link)
 create table if not exists public.usuarios (
   id          uuid primary key references auth.users(id) on delete cascade,
   opm_id      uuid not null references public.opm(id) on delete cascade,
   nome        text,
-  perfil      text not null default 'gestor' check (perfil in ('admin','gestor','pm')),
+  email       text,
+  perfil      text not null default 'auxiliar',
+  ativo       boolean not null default true,
   policial_id uuid,                                  -- quando perfil = 'pm'
   created_at  timestamptz not null default now()
+);
+-- migração de instalações anteriores ('gestor' -> 'chefe')
+alter table public.usuarios add column if not exists email text;
+alter table public.usuarios add column if not exists ativo boolean not null default true;
+alter table public.usuarios drop constraint if exists usuarios_perfil_check;
+update public.usuarios set perfil = 'chefe' where perfil = 'gestor';
+alter table public.usuarios add constraint usuarios_perfil_check check (perfil in ('admin','chefe','auxiliar','pm'));
+alter table public.usuarios alter column perfil set default 'auxiliar';
+update public.usuarios u set email = lower(a.email) from auth.users a where a.id = u.id and u.email is null;
+
+-- Convites: o Administrador cadastra e-mail + perfil; a pessoa cria a conta com esse e-mail
+-- e é vinculada automaticamente à OPM (função aceitar_convite). Dispensa chave de serviço no navegador.
+create table if not exists public.usuarios_convites (
+  id         uuid primary key default gen_random_uuid(),
+  opm_id     uuid not null references public.opm(id) on delete cascade,
+  email      text not null unique check (email = lower(btrim(email)) and email like '%_@_%'),
+  nome       text,
+  perfil     text not null check (perfil in ('admin','chefe','auxiliar')),
+  criado_por uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------------
@@ -257,14 +289,22 @@ language sql stable security definer set search_path = public, extensions as $$
   select opm_id from public.usuarios where id = auth.uid()
 $$;
 
+-- Operador do RH ativo: Administrador, Chefe do Setor ou Auxiliar (lê, cadastra, altera, aprova, emite)
 create or replace function public.is_gestor() returns boolean
 language sql stable security definer set search_path = public, extensions as $$
-  select exists(select 1 from public.usuarios where id = auth.uid() and perfil in ('admin','gestor'))
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil in ('admin','chefe','auxiliar'))
 $$;
 
+-- Pode excluir registros: Administrador e Chefe do Setor
+create or replace function public.pode_excluir() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil in ('admin','chefe'))
+$$;
+
+-- Administrador: configurações da OPM, tabelas de apoio, usuários e acessos
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public, extensions as $$
-  select exists(select 1 from public.usuarios where id = auth.uid() and perfil = 'admin')
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil = 'admin')
 $$;
 
 create or replace function public.current_policial_id() returns uuid
@@ -324,10 +364,47 @@ begin
     raise exception 'Usuário já vinculado a uma OPM';
   end if;
   insert into public.opm (nome_oficial, sigla) values (p_nome, p_sigla) returning id into v_id;
-  insert into public.usuarios (id, opm_id, perfil, nome)
-    values (auth.uid(), v_id, 'admin', (select email from auth.users where id = auth.uid()));
+  insert into public.usuarios (id, opm_id, perfil, nome, email)
+    select auth.uid(), v_id, 'admin', u.email, lower(u.email) from auth.users u where u.id = auth.uid();
   return v_id;
 end $$;
+
+-- Vincula o usuário autenticado à OPM que o convidou (chamada no login). Exige e-mail confirmado.
+create or replace function public.aceitar_convite() returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_email text; c public.usuarios_convites;
+begin
+  if auth.uid() is null then return null; end if;
+  if exists(select 1 from public.usuarios where id = auth.uid()) then
+    return (select opm_id from public.usuarios where id = auth.uid());
+  end if;
+  select lower(email) into v_email from auth.users where id = auth.uid() and email_confirmed_at is not null;
+  if v_email is null then return null; end if;
+  select * into c from public.usuarios_convites where email = v_email;
+  if not found then return null; end if;
+  insert into public.usuarios (id, opm_id, nome, email, perfil) values (auth.uid(), c.opm_id, c.nome, v_email, c.perfil);
+  delete from public.usuarios_convites where id = c.id;
+  return c.opm_id;
+end $$;
+
+-- Proteções da tabela de usuários: sempre ao menos 1 Administrador ativo; usuário não troca de OPM
+create or replace function public.t_usuarios_guarda() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if tg_op = 'UPDATE' and new.opm_id is distinct from old.opm_id then
+    raise exception 'Não é permitido mover o usuário para outra unidade';
+  end if;
+  if old.perfil = 'admin' and old.ativo
+     and (tg_op = 'DELETE' or new.perfil <> 'admin' or not new.ativo)
+     and exists(select 1 from public.opm where id = old.opm_id)
+     and not exists(select 1 from public.usuarios where opm_id = old.opm_id and perfil = 'admin' and ativo and id <> old.id) then
+    raise exception 'A unidade precisa de pelo menos um Administrador ativo';
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists t_usuarios_guarda on public.usuarios;
+create trigger t_usuarios_guarda before update or delete on public.usuarios
+  for each row execute function public.t_usuarios_guarda();
 
 -- Numeração de controle sequencial por OPM/ano: 0001/2026
 create or replace function public.registrar_documento(
@@ -348,6 +425,12 @@ end $$;
 -- =====================================================================
 -- AUTOMAÇÃO DE STATUS (férias e afastamentos) — rodar diariamente
 -- =====================================================================
+-- Status lançados à mão pelo RH são mantidos quando não há afastamento/férias vigente
+create or replace function public._status_manual(p_status text) returns text
+language sql immutable as $$
+  select case when p_status in ('À Disposição','Agregado','Reserva Remunerada','Inativo') then p_status else 'Ativo' end
+$$;
+
 create or replace function public.atualizar_status_funcional() returns void
 language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -363,7 +446,7 @@ begin
       order by a.data_inicio desc limit 1),
     (select 'Em Férias' from public.ferias f
       where f.policial_id = p.id and f.status = 'Em Férias' limit 1),
-    'Ativo')
+    public._status_manual(p.status_funcional))
   where p.status_funcional is distinct from coalesce(
     (select t.status_resultante from public.afastamentos a
        join public.tipos_afastamento t on t.id = a.tipo_id
@@ -371,7 +454,7 @@ begin
       order by a.data_inicio desc limit 1),
     (select 'Em Férias' from public.ferias f
       where f.policial_id = p.id and f.status = 'Em Férias' limit 1),
-    'Ativo');
+    public._status_manual(p.status_funcional));
 end $$;
 
 -- Recalcula também quando um afastamento/férias é gravado
@@ -593,6 +676,60 @@ grant execute on function public.portal_info(text), public.portal_acessar(text,t
 grant execute on function public.assinar_recebimento(uuid,text), public.redefinir_pin(uuid,text),
   public.registrar_documento(text,text,text,uuid), public.criar_opm_inicial(text,text) to authenticated;
 
+
+-- =====================================================================
+-- MODO TV — resumo do efetivo para a TV corporativa (público via token, somente leitura).
+-- Não expõe CPF, matrícula, contatos, fotos nem o MOTIVO de afastamentos individuais.
+-- =====================================================================
+create or replace function public.tv_painel(p_token text) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare o public.opm; v_hoje date := (now() at time zone 'America/Bahia')::date; r jsonb;
+begin
+  select * into o from public.opm where tv_token = p_token and tv_ativo;
+  if not found then return null; end if;
+  with pol as (
+    select p.id, coalesce(nullif(p.nome_guerra,''), p.nome_completo) as nome, p.data_nascimento, p.setor_id,
+           coalesce(g.sigla, '') as posto, coalesce(g.peso, 999) as peso,
+           coalesce(
+             (select t.status_resultante from public.afastamentos a join public.tipos_afastamento t on t.id = a.tipo_id
+               where a.policial_id = p.id and v_hoje between a.data_inicio and a.data_fim order by a.data_inicio desc limit 1),
+             (select 'Em Férias' from public.ferias f where f.policial_id = p.id and f.status in ('Programado','Em Férias')
+               and v_hoje between f.data_inicio and f.data_fim limit 1),
+             public._status_manual(p.status_funcional)) as status
+      from public.policiais p left join public.postos_graduacoes g on g.id = p.posto_id
+     where p.opm_id = o.id and p.situacao_cadastro = 'aprovado'
+  ), ret as (
+    select pol.posto, pol.nome, pol.peso, a.data_fim + 1 as data from public.afastamentos a join pol on pol.id = a.policial_id
+     where a.data_fim + 1 between v_hoje and v_hoje + 7
+    union all
+    select pol.posto, pol.nome, pol.peso, f.data_fim + 1 from public.ferias f join pol on pol.id = f.policial_id
+     where f.status in ('Programado','Em Férias') and f.data_fim + 1 between v_hoje and v_hoje + 7
+  )
+  select jsonb_build_object(
+    'opm', jsonb_build_object('sistema_sigla', o.sistema_sigla, 'sistema_nome', o.sistema_nome, 'nome_oficial', o.nome_oficial,
+       'sigla', o.sigla, 'cpr', o.cpr, 'instituicao', o.instituicao, 'logo_url', o.logo_url, 'brasao_url', o.brasao_url),
+    'gerado_em', now(), 'hoje', v_hoje,
+    'status', (select coalesce(jsonb_object_agg(status, n), '{}') from (select status, count(*) n from pol group by status) x),
+    'postos', (select coalesce(jsonb_agg(jsonb_build_object('sigla', nullif(posto,''), 'total', n, 'prontos', pr) order by peso), '[]')
+                 from (select posto, peso, count(*) n, count(*) filter (where status = 'Ativo') pr from pol group by posto, peso) x),
+    'setores', (select coalesce(jsonb_agg(jsonb_build_object('nome', nome, 'total', n, 'prontos', pr) order by n desc, nome), '[]')
+                 from (select coalesce(s.nome, 'Sem setor') nome, count(*) n, count(*) filter (where pol.status = 'Ativo') pr
+                         from pol left join public.setores s on s.id = pol.setor_id group by 1) x),
+    'aniversariantes', (select coalesce(jsonb_agg(jsonb_build_object('posto', nullif(posto,''), 'nome', nome,
+                           'dia', extract(day from data_nascimento)::int) order by extract(day from data_nascimento), peso, nome), '[]')
+                          from pol where extract(month from data_nascimento) = extract(month from v_hoje)),
+    'ferias', (select coalesce(jsonb_agg(jsonb_build_object('posto', nullif(pol.posto,''), 'nome', pol.nome, 'inicio', f.data_inicio,
+                  'fim', f.data_fim, 'em_gozo', v_hoje between f.data_inicio and f.data_fim) order by f.data_inicio, pol.peso), '[]')
+                 from public.ferias f join pol on pol.id = f.policial_id
+                where f.status in ('Programado','Em Férias') and f.data_inicio is not null
+                  and f.data_fim >= v_hoje and f.data_inicio <= v_hoje + 30),
+    'retornos', (select coalesce(jsonb_agg(jsonb_build_object('posto', nullif(posto,''), 'nome', nome, 'data', data) order by data, peso), '[]') from ret)
+  ) into r;
+  return r;
+end $$;
+grant execute on function public.tv_painel(text) to anon, authenticated;
+grant execute on function public.aceitar_convite() to authenticated;
+
 -- =====================================================================
 -- ROW LEVEL SECURITY — isolamento por OPM e por perfil
 -- =====================================================================
@@ -618,37 +755,53 @@ drop policy if exists opm_update on public.opm;
 create policy opm_update on public.opm for update to authenticated
   using (id = public.current_opm_id() and public.is_admin()) with check (id = public.current_opm_id());
 
--- Usuários: cada um vê os da sua OPM; admin gerencia
+-- Usuários: cada um vê os da sua OPM; o Administrador altera perfil/ativo e remove (inclusão só por convite)
 drop policy if exists usu_select on public.usuarios;
 create policy usu_select on public.usuarios for select to authenticated using (opm_id = public.current_opm_id());
 drop policy if exists usu_admin on public.usuarios;
-create policy usu_admin on public.usuarios for all to authenticated
+drop policy if exists usu_admin_upd on public.usuarios;
+create policy usu_admin_upd on public.usuarios for update to authenticated
+  using (opm_id = public.current_opm_id() and public.is_admin())
+  with check (opm_id = public.current_opm_id() and public.is_admin());
+drop policy if exists usu_admin_del on public.usuarios;
+create policy usu_admin_del on public.usuarios for delete to authenticated
+  using (opm_id = public.current_opm_id() and public.is_admin() and id <> auth.uid());
+
+alter table public.usuarios_convites enable row level security;
+drop policy if exists conv_admin on public.usuarios_convites;
+create policy conv_admin on public.usuarios_convites for all to authenticated
   using (opm_id = public.current_opm_id() and public.is_admin())
   with check (opm_id = public.current_opm_id() and public.is_admin());
 
--- Tabelas da OPM: gestor tem acesso total à SUA unidade; PM só leitura das tabelas de apoio
-do $$ declare t text; begin
-  foreach t in array array['postos_graduacoes','setores','tipos_afastamento','modelos_documentos',
-                           'entregas_lotes','documentos_emitidos','controle_numeracao'] loop
+-- Permissões por ação em cada tabela da OPM:
+--   leitura / inclusão / alteração : operadores (Administrador, Chefe do Setor, Auxiliar)
+--   exclusão                       : Administrador e Chefe do Setor
+--   postos e setores (tabelas do sistema): escrita só do Administrador; leitura de todos da OPM
+--   histórico de documentos e numeração : exclusão só do Administrador
+do $$ declare t text; cfg boolean; del text; begin
+  foreach t in array array['postos_graduacoes','setores','tipos_afastamento','modelos_documentos','entregas_lotes',
+                           'documentos_emitidos','controle_numeracao','policiais','ferias','afastamentos','entregas_itens'] loop
+    cfg := t in ('postos_graduacoes','setores');
+    del := case when cfg or t in ('documentos_emitidos','controle_numeracao') then 'public.is_admin()' else 'public.pode_excluir()' end;
     execute format('drop policy if exists %1$s_gestor on public.%1$s', t);
-    execute format('create policy %1$s_gestor on public.%1$s for all to authenticated
-                    using (opm_id = public.current_opm_id() and public.is_gestor())
-                    with check (opm_id = public.current_opm_id() and public.is_gestor())', t);
+    execute format('drop policy if exists %1$s_ler on public.%1$s', t);
+    execute format('drop policy if exists %1$s_incluir on public.%1$s', t);
+    execute format('drop policy if exists %1$s_alterar on public.%1$s', t);
+    execute format('drop policy if exists %1$s_excluir on public.%1$s', t);
+    execute format('create policy %1$s_ler on public.%1$s for select to authenticated
+                    using (opm_id = public.current_opm_id() and public.is_gestor())', t);
+    execute format('create policy %1$s_incluir on public.%1$s for insert to authenticated
+                    with check (opm_id = public.current_opm_id() and %2$s)', t, case when cfg then 'public.is_admin()' else 'public.is_gestor()' end);
+    execute format('create policy %1$s_alterar on public.%1$s for update to authenticated
+                    using (opm_id = public.current_opm_id() and %2$s)
+                    with check (opm_id = public.current_opm_id() and %2$s)', t, case when cfg then 'public.is_admin()' else 'public.is_gestor()' end);
+    execute format('create policy %1$s_excluir on public.%1$s for delete to authenticated
+                    using (opm_id = public.current_opm_id() and %2$s)', t, del);
   end loop;
   foreach t in array array['postos_graduacoes','setores','tipos_afastamento'] loop
     execute format('drop policy if exists %1$s_leitura on public.%1$s', t);
     execute format('create policy %1$s_leitura on public.%1$s for select to authenticated
                     using (opm_id = public.current_opm_id())', t);
-  end loop;
-end $$;
-
--- Pecúlio, férias, afastamentos e entregas: gestor tudo da OPM; PM apenas os próprios registros
-do $$ declare t text; begin
-  foreach t in array array['policiais','ferias','afastamentos','entregas_itens'] loop
-    execute format('drop policy if exists %1$s_gestor on public.%1$s', t);
-    execute format('create policy %1$s_gestor on public.%1$s for all to authenticated
-                    using (opm_id = public.current_opm_id() and public.is_gestor())
-                    with check (opm_id = public.current_opm_id() and public.is_gestor())', t);
   end loop;
 end $$;
 drop policy if exists policiais_proprio on public.policiais;

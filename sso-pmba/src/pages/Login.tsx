@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Building2, LogIn, ShieldCheck, Smartphone } from "lucide-react";
+import { Building2, LogIn, ShieldCheck, Smartphone, UserCog, UserRound, UsersRound } from "lucide-react";
+import { PERFIS } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import { Botao, Campo, Entrada, Toasts } from "@/components/ui";
@@ -42,8 +43,14 @@ export default function Login() {
     }
   };
 
-  // Usuário autenticado mas ainda sem unidade (primeiro acesso)
+  // Usuário autenticado mas ainda sem unidade (primeiro acesso, sem convite)
   const semOpm = sessao && !sessao.opmId;
+  // Vinculado, mas desativado pelo Administrador (ou perfil de policial, que usa o Portal)
+  const bloqueado = sessao && sessao.opmId && (!sessao.ativo || sessao.perfil === "pm");
+  const entrarDemo = async (email: string) => {
+    try { await backend.entrar(email, ""); await recarregarSessao(); } catch (err) { toast((err as Error).message, "erro"); }
+  };
+  const ICONES = { admin: UserCog, chefe: UsersRound, auxiliar: UserRound } as const;
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
@@ -79,14 +86,34 @@ export default function Login() {
                 O sistema abre com uma unidade e um efetivo <strong>fictícios</strong>, gravados apenas neste navegador.</p>
               <p className="rounded-lg border border-caqui-200 bg-white p-3 text-xs text-storm">PIN de todos os policiais da demonstração: <strong>1234</strong>.
                 Portal do PM: <code>/portal/demo</code>.</p>
-              <Botao className="w-full py-3" icone={<LogIn className="size-4" />} onClick={async () => { await backend.entrar("", ""); await recarregarSessao(); }}>
-                Entrar na demonstração
-              </Botao>
+              <p className="pt-1 text-sm font-semibold text-storm-dark">Entrar como:</p>
+              <div className="space-y-2">
+                {PERFIS.map((pf) => {
+                  const Ic = ICONES[pf.id];
+                  return (
+                    <button key={pf.id} onClick={() => entrarDemo(`${pf.id === "auxiliar" ? "auxiliar" : pf.id}@demo`)}
+                      className="flex w-full items-start gap-3 rounded-xl border border-caqui-200 bg-white p-3 text-left transition hover:border-caqui hover:shadow-sm">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-storm-dark text-caqui-100"><Ic className="size-5" /></span>
+                      <span><span className="block text-sm font-bold text-storm-dark">{pf.nome}</span>
+                        <span className="block text-xs text-storm">{pf.descricao}</span></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : bloqueado ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold text-storm-dark">Acesso indisponível</h2>
+              <p className="text-sm text-storm">{sessao?.perfil === "pm"
+                ? "Policiais acessam pelo link do Portal enviado pela P1 da unidade."
+                : "Seu acesso foi desativado pelo Administrador do sistema. Procure a P1 da sua unidade."}</p>
+              <Botao variante="secundario" className="w-full" onClick={async () => { await backend.sair(); await recarregarSessao(); }}>Sair</Botao>
             </div>
           ) : semOpm ? (
             <form onSubmit={criarOpm} className="space-y-4">
               <h2 className="text-2xl font-bold text-storm-dark">Cadastrar sua unidade</h2>
-              <p className="text-sm text-storm">Primeiro acesso: informe a OPM. Você será o administrador e poderá completar os dados em Configurações.</p>
+              <p className="text-sm text-storm">Primeiro acesso: informe a OPM. Você será o <strong>Administrador</strong> e poderá completar os dados em Configurações e convidar o Chefe do Setor e os Auxiliares.</p>
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Foi convidado por um Administrador? Então <strong>não crie outra unidade</strong>: confira se entrou com o mesmo e-mail do convite (e se ele foi confirmado) e peça para reenviar o convite, se preciso.</p>
               <Campo rotulo="Nome oficial da unidade"><Entrada required value={nomeOpm} onChange={(e) => setNomeOpm(e.target.value)} placeholder="Ex.: 99ª Companhia Independente de Polícia Militar" /></Campo>
               <Campo rotulo="Sigla"><Entrada value={siglaOpm} onChange={(e) => setSiglaOpm(e.target.value)} placeholder="Ex.: 99ª CIPM" /></Campo>
               <Botao type="submit" className="w-full py-3" carregando={carregando}>Criar unidade</Botao>
@@ -94,12 +121,13 @@ export default function Login() {
             </form>
           ) : (
             <form onSubmit={enviar} className="space-y-4">
-              <h2 className="text-2xl font-bold text-storm-dark">{criando ? "Criar acesso" : "Acesso do Gestor (P1/RH)"}</h2>
+              <h2 className="text-2xl font-bold text-storm-dark">{criando ? "Criar acesso" : "Acesso ao sistema"}</h2>
+              {!criando && <p className="-mt-2 text-sm text-storm">Administrador, Chefe do Setor e Auxiliares da P1/RH.</p>}
               <Campo rotulo="E-mail institucional"><Entrada type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
               <Campo rotulo="Senha"><Entrada type="password" required minLength={8} autoComplete={criando ? "new-password" : "current-password"} value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
               <Botao type="submit" className="w-full py-3" carregando={carregando} icone={<LogIn className="size-4" />}>{criando ? "Criar conta" : "Entrar"}</Botao>
               <button type="button" className="w-full text-sm text-storm underline" onClick={() => setCriando(!criando)}>
-                {criando ? "Já tenho acesso" : "Primeiro acesso da unidade? Criar conta"}
+                {criando ? "Já tenho acesso" : "Recebeu convite ou é o primeiro acesso da unidade? Criar conta"}
               </button>
               <p className="pt-4 text-center text-xs text-caqui-claro">Policial militar? Use o link do Portal enviado pela P1 da sua unidade.</p>
             </form>

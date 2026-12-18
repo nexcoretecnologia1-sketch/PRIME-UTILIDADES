@@ -112,7 +112,7 @@ function FormLote({ aoFechar, lote }: { aoFechar: () => void; lote?: EntregaLote
 }
 
 function DetalheLote({ id }: { id: string }) {
-  const { entregas_lotes, entregas_itens, polMap, mp, postos_graduacoes, salvar, excluir, emitir, toast, opm } = useApp();
+  const { entregas_lotes, entregas_itens, polMap, mp, postos_graduacoes, salvar, excluir, emitir, toast, opm, pode } = useApp();
   const nav = useNavigate();
   const [adicionar, setAdicionar] = useState(false);
   const lote = entregas_lotes.find((l) => l.id === id);
@@ -164,7 +164,7 @@ function DetalheLote({ id }: { id: string }) {
         {lote.status === "Aberto"
           ? <Botao variante="secundario" className="!py-1.5" icone={<Lock className="size-4" />} onClick={async () => { if (confirmar("Encerrar o lote? Não será mais possível assinar.")) { await salvar("entregas_lotes", { id: lote.id, status: "Encerrado" }); toast("Lote encerrado."); } }}>Encerrar lote</Botao>
           : <Botao variante="secundario" className="!py-1.5" onClick={() => salvar("entregas_lotes", { id: lote.id, status: "Aberto" })}>Reabrir</Botao>}
-        <Botao variante="perigo" className="!py-1.5" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir o lote e todos os registros de assinatura?")) { await excluir("entregas_lotes", lote.id); nav("/entregas"); } }}>Excluir</Botao>
+        {pode("excluir") && <Botao variante="perigo" className="!py-1.5" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir o lote e todos os registros de assinatura?")) { await excluir("entregas_lotes", lote.id); nav("/entregas"); } }}>Excluir</Botao>}
       </>}>
         <div className="overflow-x-auto">
           <table className="tabela">
@@ -183,7 +183,7 @@ function DetalheLote({ id }: { id: string }) {
                           <code className="break-all font-mono text-[10px]">{i.carimbo.hash}</code></span>
                       </div>
                     ) : <Selo cor="bg-amber-50 text-amber-800 ring-amber-200"><Clock3 className="size-3" /> Pendente</Selo>}</td>
-                    <td>{!i.assinado_em && lote.status === "Aberto" && (
+                    <td>{!i.assinado_em && lote.status === "Aberto" && pode("excluir") && (
                       <button className="text-red-700" aria-label="Remover" onClick={async () => { if (confirmar("Remover este policial do lote?")) await excluir("entregas_itens", i.id); }}><Trash2 className="size-4" /></button>
                     )}</td>
                   </tr>

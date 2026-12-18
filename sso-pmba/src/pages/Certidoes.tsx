@@ -95,7 +95,7 @@ function Emitir() {
 }
 
 function Modelos() {
-  const { modelos_documentos, salvar, excluir, toast } = useApp();
+  const { modelos_documentos, salvar, excluir, toast, pode } = useApp();
   const [atual, setAtual] = useState<Partial<ModeloDocumento> | null>(modelos_documentos[0] ?? null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const inserir = (chave: string) => {
@@ -129,7 +129,7 @@ function Modelos() {
       {atual ? (
         <Cartao titulo={atual.id ? "Editar modelo" : "Novo modelo"} acoes={<>
           {MODELOS_PADRAO.some((m) => m.codigo === atual.codigo) && <Botao variante="fantasma" onClick={restaurar}>Restaurar padrão</Botao>}
-          {atual.id && <Botao variante="perigo" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir modelo?")) { await excluir("modelos_documentos", atual.id!); setAtual(null); } }}>Excluir</Botao>}
+          {atual.id && pode("excluir") && <Botao variante="perigo" icone={<Trash2 className="size-4" />} onClick={async () => { if (confirmar("Excluir modelo?")) { await excluir("modelos_documentos", atual.id!); setAtual(null); } }}>Excluir</Botao>}
           <Botao icone={<Save className="size-4" />} onClick={gravar}>Salvar</Botao>
         </>}>
           <div className="grid gap-4 sm:grid-cols-4">

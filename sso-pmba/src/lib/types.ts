@@ -1,4 +1,5 @@
-export type Perfil = "admin" | "gestor" | "pm";
+/** admin = Administrador • chefe = Chefe do Setor • auxiliar = Auxiliar • pm = policial (portal) */
+export type Perfil = "admin" | "chefe" | "auxiliar" | "pm";
 
 export interface Opm {
   id: string;
@@ -21,6 +22,8 @@ export interface Opm {
   cet_percentuais: number[];
   portal_token: string;
   portal_ativo: boolean;
+  tv_token: string;
+  tv_ativo: boolean;
   rodape_texto: string | null;
 }
 
@@ -190,8 +193,42 @@ export interface DocumentoEmitido {
 export interface Sessao {
   userId: string;
   email: string;
+  nome: string | null;
   opmId: string | null;
   perfil: Perfil | null;
+  ativo: boolean;
+}
+
+export interface Usuario {
+  id: string;
+  opm_id?: string;
+  nome: string | null;
+  email: string | null;
+  perfil: Perfil;
+  ativo: boolean;
+  created_at?: string;
+}
+
+export interface Convite {
+  id: string;
+  opm_id?: string;
+  email: string;
+  nome: string | null;
+  perfil: Exclude<Perfil, "pm">;
+  created_at?: string;
+}
+
+/** Resumo público (somente leitura) exibido no Modo TV / TV corporativa */
+export interface TvPainel {
+  opm: Pick<Opm, "sistema_sigla" | "sistema_nome" | "nome_oficial" | "sigla" | "cpr" | "instituicao" | "logo_url" | "brasao_url">;
+  gerado_em: string;
+  hoje: string;
+  status: Record<string, number>;
+  postos: { sigla: string | null; total: number; prontos: number }[];
+  setores: { nome: string; total: number; prontos: number }[];
+  aniversariantes: { posto: string | null; nome: string; dia: number }[];
+  ferias: { posto: string | null; nome: string; inicio: string; fim: string; em_gozo: boolean }[];
+  retornos: { posto: string | null; nome: string; data: string }[];
 }
 
 export interface Tabelas {
