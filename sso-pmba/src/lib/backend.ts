@@ -42,6 +42,12 @@ export interface Backend {
   listarUsuarios(): Promise<{ usuarios: Usuario[]; convites: Convite[] }>;
   convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<void>;
   removerConvite(id: string): Promise<void>;
+  /** Cria o usuário já confirmado, com senha provisória (trocada no 1º acesso) */
+  criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<{ email: string; senha: string }>;
+  /** Gera nova senha provisória para um usuário da equipe */
+  redefinirSenha(id: string): Promise<{ email: string; senha: string }>;
+  /** O próprio usuário define a senha definitiva */
+  definirSenha(nova: string): Promise<void>;
   alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>): Promise<void>;
   removerUsuario(id: string): Promise<void>;
   // Modo TV (público, somente leitura)
@@ -85,7 +91,7 @@ class SupabaseBackend implements Backend {
     const { data } = await this.sb.auth.getSession();
     const u = data.session?.user;
     if (!u) return null;
-    const ler = () => this.sb.from("usuarios").select("opm_id, perfil, nome, ativo").eq("id", u.id).maybeSingle();
+    const ler = () => this.sb.from("usuarios").select("opm_id, perfil, nome, ativo, trocar_senha").eq("id", u.id).maybeSingle();
     let { data: perfil } = await ler();
     if (!perfil) {
       // convidado pelo Administrador? vincula automaticamente à OPM do convite
@@ -94,7 +100,25 @@ class SupabaseBackend implements Backend {
     }
     this.opmId = perfil?.opm_id ?? null;
     return { userId: u.id, email: u.email ?? "", nome: perfil?.nome ?? null, opmId: this.opmId,
-      perfil: (perfil?.perfil as Perfil) ?? null, ativo: perfil?.ativo ?? true };
+      perfil: (perfil?.perfil as Perfil) ?? null, ativo: perfil?.ativo ?? true, trocarSenha: !!perfil?.trocar_senha };
+  }
+  private async funcaoUsuario(corpo: Record<string, unknown>) {
+    const { data, error } = await this.sb.functions.invoke("gerir-usuario", { body: corpo });
+    if (error) {
+      const ctx = (error as { context?: Response }).context;
+      const msg = ctx && typeof ctx.json === "function" ? await ctx.json().then((x: { erro?: string }) => x.erro).catch(() => null) : null;
+      throw new Error(msg || "Não foi possível concluir. Tente novamente.");
+    }
+    if (data?.erro) throw new Error(data.erro);
+    return data as { email: string; senha: string };
+  }
+  async criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) { return this.funcaoUsuario({ acao: "criar", ...c }); }
+  async redefinirSenha(id: string) { return this.funcaoUsuario({ acao: "redefinir", id }); }
+  async definirSenha(nova: string) {
+    const { error } = await this.sb.auth.updateUser({ password: nova });
+    if (error) throw new Error(/different from the old|same/i.test(error.message) ? "A nova senha deve ser diferente da provisória." : error.message);
+    const { error: e2 } = await this.sb.rpc("senha_trocada");
+    if (e2) throw traduzErro(e2);
   }
   async entrar(email: string, senha: string) {
     const { error } = await this.sb.auth.signInWithPassword({ email, password: senha });
@@ -370,7 +394,7 @@ class DemoBackend implements Backend {
     await this.pronto;
     const id = sessionStorage.getItem("sso-demo-sessao");
     const u = this.db.usuarios.find((x) => x.id === id);
-    return u ? { userId: u.id, email: u.email ?? "", nome: u.nome, opmId: this.db.opm.id, perfil: u.perfil, ativo: u.ativo } : null;
+    return u ? { userId: u.id, email: u.email ?? "", nome: u.nome, opmId: this.db.opm.id, perfil: u.perfil, ativo: u.ativo, trocarSenha: !!u.trocar_senha } : null;
   }
   /** Na demonstração o e-mail escolhe o usuário fictício (Administrador, Chefe ou Auxiliar). */
   async entrar(email: string) {
@@ -628,6 +652,35 @@ class DemoBackend implements Backend {
     this.exigirVaga(c.perfil);
     this.db.convites.push({ id: uid(), opm_id: this.db.opm.id, email, nome: c.nome || null, perfil: c.perfil, created_at: new Date().toISOString() });
     this.gravar();
+  }
+  private senhaDemo() {
+    const p = ["Alfa", "Bravo", "Delta", "Eco", "Lima", "Tango"];
+    return `${p[Math.floor(Math.random() * p.length)]}@${1000 + Math.floor(Math.random() * 9000)}`;
+  }
+  async criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) {
+    this.exigirGerir(c.perfil);
+    const email = c.email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error("E-mail inválido.");
+    if (this.db.usuarios.some((x) => x.email === email)) throw new Error("Este e-mail já tem acesso ao sistema.");
+    this.db.convites = this.db.convites.filter((x) => x.email !== email);
+    this.exigirVaga(c.perfil);
+    this.db.usuarios.push({ id: uid(), opm_id: this.db.opm.id, email, nome: c.nome?.toUpperCase() || null, perfil: c.perfil, ativo: true, trocar_senha: true, created_at: new Date().toISOString() });
+    this.gravar();
+    return { email, senha: this.senhaDemo() };
+  }
+  async redefinirSenha(id: string) {
+    const alvo = this.db.usuarios.find((x) => x.id === id);
+    if (!alvo) throw new Error("Usuário não encontrado.");
+    const eu = this.exigirGerir(alvo.perfil);
+    if (eu.id === id) throw new Error("Para trocar a própria senha use “Alterar minha senha”.");
+    alvo.trocar_senha = true;
+    this.gravar();
+    return { email: alvo.email ?? "", senha: this.senhaDemo() };
+  }
+  async definirSenha(nova: string) {
+    if (nova.length < 8) throw new Error("A senha precisa ter pelo menos 8 caracteres.");
+    const u = this.db.usuarios.find((x) => x.id === sessionStorage.getItem("sso-demo-sessao"));
+    if (u) { u.trocar_senha = false; this.gravar(); }
   }
   async removerConvite(id: string) {
     const c = this.db.convites.find((x) => x.id === id);

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { urlPublica } from "@/lib/url";
-import { Copy, MailPlus, ShieldCheck, Trash2, UserCog, UserX } from "lucide-react";
+import { Copy, KeyRound, ShieldCheck, Trash2, UserCog, UserPlus, UserX } from "lucide-react";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import type { Convite, Perfil, Usuario } from "@/lib/types";
 import { GERE, NOME_PERFIL, PERFIS, UNICOS, podeGerir, type PerfilEquipe } from "@/lib/permissoes";
-import { Botao, Cabecalho, Campo, Cartao, Chave, Entrada, Selecao, Selo, Vazio, confirmar } from "@/components/ui";
+import { Botao, Cabecalho, Campo, Cartao, Chave, Entrada, Modal, Selecao, Selo, Vazio, confirmar } from "@/components/ui";
 import { fmtData } from "@/lib/format";
 import { SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
@@ -31,6 +31,7 @@ export default function Usuarios() {
     if (convidaveis.length && !convidaveis.includes(novo.perfil)) setNovo((n) => ({ ...n, perfil: convidaveis[convidaveis.length - 1] }));
   }, [convidaveis.join(), novo.perfil]); // eslint-disable-line react-hooks/exhaustive-deps
   const [enviando, setEnviando] = useState(false);
+  const [credencial, setCredencial] = useState<{ email: string; senha: string; nome: string | null; perfil: Perfil; nova: boolean } | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -46,15 +47,30 @@ export default function Usuarios() {
     await carregar();
   };
 
-  const convidar = async (e: React.FormEvent) => {
+  const criar = async (e: React.FormEvent) => {
     e.preventDefault();
     setEnviando(true);
-    await acao(async () => { await backend.convidarUsuario({ email: novo.email, nome: novo.nome.toUpperCase() || null, perfil: novo.perfil }); setNovo({ email: "", nome: "", perfil: novo.perfil }); },
-      "Convite registrado. Envie o link de acesso para a pessoa.");
+    try {
+      const nome = novo.nome.trim().toUpperCase() || null;
+      const r = await backend.criarUsuario({ email: novo.email, nome, perfil: novo.perfil });
+      setCredencial({ ...r, nome, perfil: novo.perfil, nova: true });
+      setNovo({ email: "", nome: "", perfil: novo.perfil });
+    } catch (x) { toast((x as Error).message, "erro"); }
     setEnviando(false);
+    await carregar();
+  };
+  const novaSenha = async (u: Usuario) => {
+    if (!confirmar(`Gerar uma nova senha provisória para ${u.nome ?? u.email}? A senha atual deixa de valer.`)) return;
+    try {
+      const r = await backend.redefinirSenha(u.id);
+      setCredencial({ ...r, nome: u.nome, perfil: u.perfil, nova: false });
+    } catch (x) { toast((x as Error).message, "erro"); }
+    await carregar();
   };
 
   const link = urlPublica();
+  const msgCredencial = (c: NonNullable<typeof credencial>) =>
+    `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\n${c.nova ? `Seu acesso foi criado como *${NOME_PERFIL[c.perfil]}*.` : "Sua senha foi redefinida."}\n\nEndereço: ${link}\nE-mail: *${c.email}*\nSenha provisória: *${c.senha}*\n\nNo primeiro acesso o sistema pede para você criar a sua senha pessoal.`;
   const msgConvite = (c: Convite) =>
     `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\nVocê foi cadastrado(a) como *${NOME_PERFIL[c.perfil]}* no sistema da P1.\n\n1. Acesse ${link}\n2. Clique em "Criar conta" e use o e-mail *${c.email}*\n3. Confirme o e-mail recebido e entre.\n\nO acesso à unidade é liberado automaticamente.`;
 
@@ -97,6 +113,7 @@ export default function Usuarios() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-storm-dark">{u.nome || "—"} {eu && <span className="text-xs font-normal text-caqui-claro">(você)</span>}</p>
                       <p className="truncate text-xs text-storm">{u.email}{u.created_at ? ` • desde ${fmtData(u.created_at.slice(0, 10))}` : ""}</p>
+                      {u.trocar_senha && <Selo className="mt-1" cor="bg-amber-50 text-amber-800 ring-amber-200">Aguardando 1º acesso</Selo>}
                     </div>
                     {gere && u.perfil !== "admin" ? (
                       <Selecao aria-label={`Perfil de ${u.nome ?? u.email}`} className="!w-44" value={u.perfil}
@@ -108,6 +125,12 @@ export default function Usuarios() {
                       <Chave rotulo={u.ativo ? "Ativo" : "Desativado"} marcado={u.ativo}
                         onChange={(v) => acao(() => backend.alterarUsuario(u.id, { ativo: v }), v ? "Acesso reativado." : "Acesso desativado.")} />
                     </div>
+                    {gere && u.perfil !== "admin" && (
+                      <button className="rounded-lg p-2 text-storm hover:bg-caqui-50" title="Gerar nova senha provisória" aria-label={`Nova senha para ${u.nome ?? u.email}`}
+                        onClick={() => novaSenha(u)}>
+                        <KeyRound className="size-4" />
+                      </button>
+                    )}
                     {gere && u.perfil !== "admin" && (
                       <button className="rounded-lg p-2 text-red-700 hover:bg-red-50" aria-label={`Remover ${u.nome ?? u.email}`}
                         onClick={() => { if (confirmar(`Remover o acesso de ${u.nome ?? u.email}? A conta deixa de entrar nesta unidade.`)) acao(() => backend.removerUsuario(u.id), "Acesso removido."); }}>
@@ -129,7 +152,7 @@ export default function Usuarios() {
         <div className="space-y-5">
           <Cartao titulo="Criar usuário" sub={convidaveis.length ? `Você pode criar: ${convidaveis.map((p) => NOME_PERFIL[p]).join(", ")}` : "Nenhum perfil disponível para você criar"}>
             {convidaveis.length === 0 ? <p className="text-sm text-storm">Os perfis que você gerencia já estão ocupados. Para trocar o titular de um cargo único, remova o atual primeiro.</p> : (
-            <form onSubmit={convidar} className="space-y-3">
+            <form onSubmit={criar} className="space-y-3">
               <Campo rotulo="E-mail"><Entrada type="email" required value={novo.email} onChange={(e) => setNovo({ ...novo, email: e.target.value })} placeholder="nome@pm.ba.gov.br" /></Campo>
               <Campo rotulo="Nome / posto (opcional)"><Entrada value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} placeholder="Ex.: SGT PM FULANO" /></Campo>
               <Campo rotulo="Perfil">
@@ -138,12 +161,13 @@ export default function Usuarios() {
                 </Selecao>
               </Campo>
               <p className="text-xs text-storm">{PERFIS.find((p) => p.id === novo.perfil)?.descricao}</p>
-              <Botao type="submit" className="w-full" carregando={enviando} icone={<MailPlus className="size-4" />}>Registrar convite</Botao>
+              <Botao type="submit" className="w-full" carregando={enviando} icone={<UserPlus className="size-4" />}>Criar usuário</Botao>
+              <p className="text-xs text-caqui-claro">A conta já sai liberada (sem confirmação de e-mail) com uma senha provisória fácil, que a pessoa troca no primeiro acesso.</p>
             </form>)}
-            {modo === "demo" && <p className="mt-3 text-xs text-amber-800">Na demonstração o convite fica registrado, mas não há criação de conta real.</p>}
+            {modo === "demo" && <p className="mt-3 text-xs text-amber-800">Na demonstração a senha é ilustrativa: o login usa só o e-mail.</p>}
           </Cartao>
 
-          <Cartao titulo="Convites pendentes" sub="Ainda não criaram a conta">
+          {convites.length > 0 && <Cartao titulo="Convites pendentes" sub="Modelo antigo: a pessoa cria a própria conta">
             {convites.length === 0 ? <p className="text-sm text-caqui-claro">Nenhum convite pendente.</p> : (
               <ul className="divide-y divide-caqui-100">
                 {convites.map((c) => (
@@ -164,9 +188,26 @@ export default function Usuarios() {
                 ))}
               </ul>
             )}
-          </Cartao>
+          </Cartao>}
         </div>
       </div>
+      <Modal aberto={!!credencial} aoFechar={() => setCredencial(null)} titulo={credencial?.nova ? "Usuário criado" : "Nova senha provisória"} largura="max-w-md"
+        rodape={<>
+          <Botao variante="secundario" onClick={() => setCredencial(null)}>Fechar</Botao>
+          <Botao icone={<Copy className="size-4" />} onClick={async () => { if (credencial) { await navigator.clipboard.writeText(msgCredencial(credencial)); toast("Mensagem copiada. Cole no WhatsApp."); } }}>Copiar mensagem</Botao>
+        </>}>
+        {credencial && (
+          <div className="space-y-3 text-sm">
+            <p className="text-storm">Entregue estes dados à pessoa{credencial.nome ? ` (${credencial.nome})` : ""}. A senha aparece <strong>somente agora</strong>; se perder, gere outra pelo botão de chave.</p>
+            <dl className="grid grid-cols-[110px_1fr] gap-y-2 rounded-xl bg-fundo p-4">
+              <dt className="text-storm">Endereço</dt><dd className="font-semibold text-storm-dark">{link.replace(/^https?:\/\//, "")}</dd>
+              <dt className="text-storm">E-mail</dt><dd className="break-all font-semibold text-storm-dark">{credencial.email}</dd>
+              <dt className="text-storm">Senha provisória</dt><dd className="font-mono text-xl font-bold tracking-wider text-storm-dark" data-testid="senha-provisoria">{credencial.senha}</dd>
+            </dl>
+            <p className="text-xs text-caqui-claro">No primeiro acesso o sistema obriga a criar a senha pessoal (mínimo 8 caracteres, letras e números).</p>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

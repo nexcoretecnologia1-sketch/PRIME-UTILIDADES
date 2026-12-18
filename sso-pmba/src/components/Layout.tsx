@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { AlterarSenha } from "./DefinirSenha";
 import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  GraduationCap, Sheet,
+  GraduationCap, Sheet, KeyRound,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
   Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
 } from "lucide-react";
@@ -80,6 +81,7 @@ export function Layout() {
     .map((m, i, arr) => ({ ...m, grupo: i === 0 || arr[i - 1].grupo !== m.grupo ? m.grupo : undefined }));
   const [menu, setMenu] = useState(false);
   const [sino, setSino] = useState(false);
+  const [senha, setSenha] = useState(false);
   const alertas = useAlertas();
   const nav = useNavigate();
   const tema = useTema();
@@ -116,6 +118,9 @@ export function Layout() {
     <div className="border-t border-white/10 p-3">
       <p className="truncate px-2 text-sm font-semibold text-white">{sessao?.nome || sessao?.email}</p>
       <p className="truncate px-2 text-[11px] text-caqui-200">{sessao?.perfil ? NOME_PERFIL[sessao.perfil] : ""}{sessao?.nome ? ` • ${sessao.email}` : ""}</p>
+      <button onClick={() => setSenha(true)} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-caqui-100 hover:bg-storm">
+        <KeyRound className="size-4" /> Alterar minha senha
+      </button>
       <button onClick={async () => { await backend.sair(); await recarregarSessao(); nav("/"); }}
         className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-caqui-100 hover:bg-storm">
         <LogOut className="size-4" /> Sair
@@ -193,6 +198,7 @@ export function Layout() {
         <Outlet />
       </main>
       <Toasts itens={toasts} />
+      <AlterarSenha aberto={senha} aoFechar={() => setSenha(false)} />
     </div>
   );
 }

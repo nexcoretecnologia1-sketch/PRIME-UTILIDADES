@@ -1397,3 +1397,22 @@ where id = 'arquivos';
 -- Subcomandante na identificação da unidade
 alter table public.opm add column if not exists subcomandante_posto text;
 alter table public.opm add column if not exists subcomandante_nome text;
+
+-- =====================================================================
+-- USUÁRIO CRIADO PELO SISTEMA COM SENHA PROVISÓRIA (função gerir-usuario)
+-- =====================================================================
+alter table public.usuarios add column if not exists trocar_senha boolean not null default false;
+
+create or replace function public.senha_trocada() returns void
+language sql security definer set search_path = public, extensions as $$
+  update public.usuarios set trocar_senha = false where id = auth.uid();
+$$;
+revoke all on function public.senha_trocada() from public, anon;
+grant execute on function public.senha_trocada() to authenticated;
+
+create or replace function public.gpe_auth_id(p_email text) returns uuid
+language sql stable security definer set search_path = public, auth, extensions as $$
+  select id from auth.users where lower(email) = lower(btrim(p_email)) limit 1
+$$;
+revoke all on function public.gpe_auth_id(text) from public, anon, authenticated;
+grant execute on function public.gpe_auth_id(text) to service_role;

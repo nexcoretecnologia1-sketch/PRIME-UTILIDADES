@@ -301,6 +301,8 @@ export interface Sessao {
   opmId: string | null;
   perfil: Perfil | null;
   ativo: boolean;
+  /** Senha provisória: obriga a criar senha própria antes de usar o sistema */
+  trocarSenha?: boolean;
 }
 
 export interface Usuario {
@@ -310,6 +312,7 @@ export interface Usuario {
   email: string | null;
   perfil: Perfil;
   ativo: boolean;
+  trocar_senha?: boolean;
   created_at?: string;
 }
 

@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { PrimeiroAcesso } from "./components/DefinirSenha";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { useApp } from "./context/AppData";
@@ -39,7 +40,7 @@ export default function App() {
         abrirPortalInstalado(!!sessao, carregando) ? <Navigate to={localStorage.getItem("gpe-portal")!} replace /> :
         carregando ? (
           <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
-        ) : !sessao || !opm || !sessao.ativo ? <Login /> : <AreaRestrita />
+        ) : !sessao || !opm || !sessao.ativo ? <Login /> : sessao.trocarSenha ? <PrimeiroAcesso /> : <AreaRestrita />
       } />
     </Routes>
     </Suspense>
