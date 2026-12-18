@@ -3,7 +3,7 @@ import { AlterarSenha } from "./DefinirSenha";
 import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  GraduationCap, Sheet, KeyRound, Link2,
+  GraduationCap, Sheet, KeyRound, Link2, PieChart,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
   Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
 } from "lucide-react";
@@ -30,6 +30,7 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/certidoes", rotulo: "Certidões", icone: FileBadge2, grupo: "Documentos" },
   { to: "/cursos", rotulo: "Inscrições em Cursos", icone: GraduationCap },
   { to: "/relatorios", rotulo: "Relatórios", icone: BarChart3 },
+  { to: "/estatisticas", rotulo: "Estatísticas do Efetivo", icone: PieChart },
   { to: "/arquivos", rotulo: "Arquivo de Documentos", icone: Archive },
   { to: "/eleicoes", rotulo: "Eleição do PM Padrão", icone: Award, grupo: "Valorização" },
   { to: "/elogios", rotulo: "Elogios", icone: Medal },

@@ -37,6 +37,8 @@ export interface Backend {
   portalAcessar(token: string, matricula: string, cpf: string): Promise<PortalAcesso | null>;
   portalEnviar(token: string, dados: Record<string, unknown>): Promise<string>;
   portalEnviarFoto(opmId: string, arquivo: Blob): Promise<string>;
+  /** Anexo (Identidade Funcional / CNH) enviado pelo próprio PM: devolve o caminho completo no bucket "arquivos". */
+  portalEnviarDocumento(opmId: string, arquivo: File): Promise<string>;
   portalAssinar(token: string, matricula: string, cpf: string, itemId: string, pin: string): Promise<ResultadoAssinatura>;
   // Usuários e acessos (Administrador)
   listarUsuarios(): Promise<{ usuarios: Usuario[]; convites: Convite[] }>;
@@ -234,6 +236,12 @@ class SupabaseBackend implements Backend {
     const caminho = `pendentes/${opmId}/${uid()}.jpg`;
     const { error } = await this.sb.storage.from("fotos").upload(caminho, arquivo, { contentType: "image/jpeg" });
     if (error) throw error;
+    return caminho;
+  }
+  async portalEnviarDocumento(opmId: string, arquivo: File) {
+    const caminho = `${opmId}/portal/${uid().replace(/[^A-Za-z0-9_-]/g, "")}.${extensaoDoc(arquivo)}`;
+    const { error } = await this.sb.storage.from("arquivos").upload(caminho, arquivo, { contentType: arquivo.type });
+    if (error) throw new Error(`Falha ao enviar o documento: ${error.message}`);
     return caminho;
   }
   async portalAssinar(token: string, matricula: string, cpf: string, itemId: string, pin: string) {
@@ -579,12 +587,13 @@ class DemoBackend implements Backend {
     let p = this.db.policiais.find((x) => x.matricula === mat);
     if (p && soDigitos(p.cpf) !== soDigitos(cpf)) throw new Error("Matrícula já cadastrada com outro CPF. Procure a P1.");
     const campos = ["nome_completo", "nome_guerra", "posto_id", "rg", "data_nascimento", "data_admissao", "tipo_sanguineo", "telefone",
-      "email", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "setor_id", "cnh_numero", "cnh_categoria", "cnh_validade", "foto_url", "cargo_funcao"];
+      "email", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "setor_id", "cnh_numero", "cnh_categoria", "cnh_validade", "foto_url", "cargo_funcao",
+      "sexo", "quadro", "plano_saude", "plano_saude_numero", "doc_identidade_path", "doc_cnh_path"];
     const dados: Record<string, unknown> = {};
     for (const c of campos) if (c in d) dados[c] = d[c] === "" ? null : d[c];
     if (dados.nome_completo) dados.nome_completo = String(dados.nome_completo).toUpperCase();
     if (dados.nome_guerra) dados.nome_guerra = String(dados.nome_guerra).toUpperCase();
-    if (!dados.foto_url) delete dados.foto_url;
+    for (const c of ["foto_url", "sexo", "quadro", "doc_identidade_path", "doc_cnh_path"]) if (!dados[c]) delete dados[c];
     if (p) Object.assign(p, dados, { situacao_cadastro: "aguardando_conferencia" });
     else {
       p = { ...(dados as Partial<Policial>), id: uid(), opm_id: this.db.opm.id, matricula: mat, cpf, status_funcional: "Ativo",
@@ -615,6 +624,9 @@ class DemoBackend implements Backend {
   }
   async portalEnviarFoto(_opmId: string, arquivo: Blob) {
     return lerArquivo(arquivo);
+  }
+  async portalEnviarDocumento(_opmId: string, arquivo: File) {
+    return this.enviarArquivo(`portal/${uid().replace(/[^A-Za-z0-9_-]/g, "")}.${extensaoDoc(arquivo)}`, arquivo);
   }
   async portalAssinar(token: string, matricula: string, cpf: string, itemId: string, pin: string) {
     const p = this.acharPortal(token, matricula, cpf);
@@ -916,3 +928,7 @@ export const backend: Backend = URL_SB && KEY_SB && !URL_SB.includes("SEU-PROJET
   : new DemoBackend();
 
 export type { EntregaItem };
+
+function extensaoDoc(f: File) {
+  return f.type === "application/pdf" ? "pdf" : (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+}

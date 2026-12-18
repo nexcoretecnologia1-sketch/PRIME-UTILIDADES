@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { InstalarApp, ehIOS } from "@/components/InstalarApp";
 import { useParams } from "react-router-dom";
-import { BadgeCheck, Camera, CalendarDays, CarFront, CheckCircle2, KeyRound, Loader2, LogOut, MapPin, PackageCheck, ShieldAlert, UserRound } from "lucide-react";
+import { BadgeCheck, Camera, CalendarDays, CarFront, CheckCircle2, ClipboardCheck, FileUp, IdCard, KeyRound, Loader2, LogOut, MapPin, PackageCheck, ShieldAlert, UserRound } from "lucide-react";
 import { backend } from "@/lib/backend";
-import type { Carimbo, PortalAcesso, PortalEntrega, PortalInfo, Parcelamento } from "@/lib/types";
+import { QUADROS, type Carimbo, type PortalAcesso, type PortalEntrega, type PortalInfo, type Parcelamento } from "@/lib/types";
 import { Botao, Campo, Entrada, Selecao, Foto, Modal, cx } from "@/components/ui";
 import { PinPad } from "@/components/PinPad";
 import { CATEGORIAS_CNH, TIPOS_SANGUE } from "@/components/PolicialForm";
 import { PARCELAMENTOS } from "./Ferias";
-import { foto3x4, lerArquivo } from "@/lib/imagem";
+import { foto3x4, lerArquivo, reduzirDocumento } from "@/lib/imagem";
 import { cpfValido, fmtDataHora, MESES, mascaraCPF, mascaraTelefone, soDigitos } from "@/lib/format";
 
 type Dados = Record<string, string>;
@@ -120,7 +120,9 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
     telefone: p?.telefone ?? "", email: p?.email ?? "", cep: p?.cep ?? "", logradouro: p?.logradouro ?? "", numero: p?.numero ?? "",
     complemento: p?.complemento ?? "", bairro: p?.bairro ?? "", cidade: p?.cidade ?? "", uf: p?.uf ?? "BA", setor_id: p?.setor_id ?? "",
     cnh_numero: p?.cnh_numero ?? "", cnh_categoria: p?.cnh_categoria ?? "", cnh_validade: p?.cnh_validade ?? "",
+    sexo: p?.sexo ?? "", quadro: p?.quadro ?? "", plano_saude: p?.plano_saude ?? "", plano_saude_numero: p?.plano_saude_numero ?? "",
   }));
+  const [docs, setDocs] = useState<{ identidade?: File; cnh?: File }>({});
   const [foto, setFoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [pin, setPin] = useState({ atual: "", novo: "", conf: "" });
   const podeEditarFerias = !ferAtual || ferAtual.status === "Aguardando Análise";
@@ -131,26 +133,35 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
   const [assinar, setAssinar] = useState<PortalEntrega | null>(null);
   const [entregas, setEntregas] = useState(acesso?.entregas ?? []);
   const arq = useRef<HTMLInputElement>(null);
-  const set = (k: string, v: string) => setD((x) => ({ ...x, [k]: v }));
+  const set = (k: string, v: string) => { setD((x) => ({ ...x, [k]: v })); setErro(""); };
 
   const civil = !!info.postos.find((x) => x.id === d.posto_id)?.civil;
   const enviar = async () => {
     setErro("");
     if (!d.nome_completo.trim() || !d.posto_id || !d.data_nascimento) return setErro("Preencha posto/graduação (ou vínculo civil), nome completo e nascimento.");
     if (!civil && !d.data_admissao) return setErro("Informe a data de admissão.");
+    if (!d.sexo) return setErro("Informe o sexo (usado no Mapa de Efetivo).");
+    if (d.cnh_numero && (!d.cnh_categoria || !d.cnh_validade)) return setErro("Informe a categoria e a validade da CNH.");
     if (!acesso?.tem_pin && !pin.novo) return setErro("Crie sua Assinatura Eletrônica (PIN).");
     if (pin.novo && !/^\d{4,6}$/.test(pin.novo)) return setErro("O PIN deve ter de 4 a 6 números.");
     if (pin.novo && pin.novo !== pin.conf) return setErro("A confirmação do PIN não confere.");
     if (pin.novo && /^(\d)\1+$|^(0123|1234|2345|3456|4567|5678|6789)/.test(pin.novo) && !confirm("PIN muito simples (sequência ou repetido). Usar mesmo assim?")) return;
     const meses = ferias.opcoes.map((o) => o.mes);
     if (podeEditarFerias && new Set(meses).size < 3) return setErro("Escolha 3 meses diferentes para as opções de férias.");
+    const faltaDoc = [
+      !docs.identidade && !p?.doc_identidade_path && "Identidade Funcional",
+      d.cnh_numero && !docs.cnh && !p?.doc_cnh_path && "CNH",
+    ].filter(Boolean);
+    if (faltaDoc.length && !confirm(`Falta anexar: ${faltaDoc.join(" e ")}.\n\nO cadastro será aceito, mas ficará PENDENTE DE DOCUMENTO na P1. Enviar mesmo assim?`)) return;
     if (!foto && !p?.foto_url && !confirm("Você não enviou a foto 3x4.\n\nO cadastro será aceito e ficará PENDENTE DE FOTO na P1. Enviar mesmo assim?")) return;
     setEnviando(true);
     try {
       // a falha no envio da foto não impede o cadastro: ele segue e fica pendente de foto para a P1
       const foto_url = foto ? await backend.portalEnviarFoto(info.opm.id, foto.blob).catch(() => "") : "";
+      const doc_identidade_path = docs.identidade ? await backend.portalEnviarDocumento(info.opm.id, docs.identidade) : "";
+      const doc_cnh_path = docs.cnh ? await backend.portalEnviarDocumento(info.opm.id, docs.cnh) : "";
       await backend.portalEnviar(token, {
-        ...d, ...cred, foto_url, telefone: d.telefone, pin: pin.novo, pin_atual: pin.atual,
+        ...d, ...cred, foto_url, doc_identidade_path, doc_cnh_path, telefone: d.telefone, pin: pin.novo, pin_atual: pin.atual,
         ...(podeEditarFerias ? { ferias: { exercicio: anoFerias, parcelamento: ferias.parcelamento, opcoes: ferias.opcoes.map((o) => ({ mes: o.mes, inicio: o.inicio || null })) } } : {}),
       });
       onEnviado();
@@ -210,6 +221,10 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
           <Campo rotulo="Nascimento *"><Entrada type="date" value={d.data_nascimento} onChange={(e) => set("data_nascimento", e.target.value)} /></Campo>
           <Campo rotulo={civil ? "Admissão" : "Admissão *"}><Entrada type="date" value={d.data_admissao} onChange={(e) => set("data_admissao", e.target.value)} /></Campo>
           <Campo rotulo="Tipo sanguíneo"><Selecao value={d.tipo_sanguineo} onChange={(e) => set("tipo_sanguineo", e.target.value)}><option value="">—</option>{TIPOS_SANGUE.map((t) => <option key={t}>{t}</option>)}</Selecao></Campo>
+          <Campo rotulo="Sexo *"><Selecao value={d.sexo} onChange={(e) => set("sexo", e.target.value)}><option value="">—</option><option value="M">Masculino</option><option value="F">Feminino</option></Selecao></Campo>
+          {!civil && <Campo rotulo="Quadro"><Selecao value={d.quadro} onChange={(e) => set("quadro", e.target.value)}><option value="">—</option>{QUADROS.map((q) => <option key={q}>{q}</option>)}</Selecao></Campo>}
+          <Campo rotulo="Plano de saúde"><Entrada placeholder="Ex.: PLANSERV" value={d.plano_saude} onChange={(e) => set("plano_saude", e.target.value)} /></Campo>
+          <Campo rotulo="Nº da carteira do plano"><Entrada value={d.plano_saude_numero} onChange={(e) => set("plano_saude_numero", e.target.value)} /></Campo>
           <Campo rotulo="Setor"><Selecao value={d.setor_id} onChange={(e) => set("setor_id", e.target.value)}><option value="">—</option>{info.setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</Selecao></Campo>
         </div>
       </Secao>
@@ -241,6 +256,20 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
           <Campo rotulo="Validade"><Entrada type="date" value={d.cnh_validade} onChange={(e) => set("cnh_validade", e.target.value)} /></Campo>
         </div>
       </Secao>
+
+      <Secao titulo="Documentos anexos" icone={<IdCard className="size-5" />} sub="Juntados automaticamente às fichas de inscrição em cursos • PDF ou foto legível (frente e verso)">
+        <AnexoDoc rotulo="Identidade Funcional *" enviado={!!p?.doc_identidade_path} arquivo={docs.identidade} onEscolher={(f) => setDocs((x) => ({ ...x, identidade: f }))} />
+        <AnexoDoc rotulo={d.cnh_numero ? "CNH *" : "CNH (se for habilitado)"} enviado={!!p?.doc_cnh_path} arquivo={docs.cnh} onEscolher={(f) => setDocs((x) => ({ ...x, cnh: f }))} />
+        <p className="text-xs text-caqui-claro">Antecedentes e comprovante de residência não são pedidos aqui.</p>
+      </Secao>
+
+      <Checklist itens={[
+        ["Foto 3x4", !!(foto || p?.foto_url)], ["Sexo", !!d.sexo], ["Nascimento", !!d.data_nascimento],
+        ...(civil ? [] : [["Admissão (data de praça)", !!d.data_admissao] as [string, boolean]]),
+        ["RG", !!d.rg.trim()], ["WhatsApp", soDigitos(d.telefone).length >= 10], ["Endereço completo", !!(d.logradouro && d.bairro && d.cidade && d.cep)],
+        ["Identidade Funcional anexada", !!(docs.identidade || p?.doc_identidade_path)],
+        ...(d.cnh_numero ? [["CNH (categoria, validade e anexo)", !!(d.cnh_categoria && d.cnh_validade && (docs.cnh || p?.doc_cnh_path))] as [string, boolean]] : []),
+      ]} />
 
       <Secao titulo="Assinatura Eletrônica (PIN)" icone={<KeyRound className="size-5" />} sub={acesso?.tem_pin ? "Você já possui PIN. Preencha apenas para trocar." : "Obrigatória: usada para assinar recebimentos"}>
         {acesso?.tem_pin && <Campo rotulo="PIN atual"><Entrada type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin.atual} onChange={(e) => setPin({ ...pin, atual: soDigitos(e.target.value) })} /></Campo>}
@@ -274,6 +303,50 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
 
       {assinar && <AssinarModal entrega={assinar} aoFechar={() => setAssinar(null)} assinar={assinarEntrega} />}
     </div>
+  );
+}
+
+function AnexoDoc({ rotulo, enviado, arquivo, onEscolher }: { rotulo: string; enviado: boolean; arquivo?: File; onEscolher: (f: File) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [erro, setErro] = useState("");
+  const [preparando, setPreparando] = useState(false);
+  return (
+    <div className="rounded-xl border border-caqui-100 p-3">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-storm-dark">{rotulo}</p>
+          <p className={cx("truncate text-xs", arquivo || enviado ? "text-emerald-700" : "text-amber-700")}>
+            {arquivo ? `Pronto para enviar: ${arquivo.name}` : enviado ? "Já enviado à P1 (envie de novo só se mudou)" : "Pendente"}</p>
+        </div>
+        <Botao variante="secundario" carregando={preparando} icone={<FileUp className="size-4" />} onClick={() => ref.current?.click()}>{arquivo || enviado ? "Trocar" : "Anexar"}</Botao>
+      </div>
+      {erro && <p className="mt-1 text-xs text-red-700">{erro}</p>}
+      <input ref={ref} type="file" hidden accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={rotulo}
+        onChange={async (e) => {
+          const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+          setErro("");
+          if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(f.type)) return setErro("Envie PDF ou foto (JPG, PNG).");
+          setPreparando(true);
+          try {
+            const r = await reduzirDocumento(f);
+            if (r.size > 10 * 1024 * 1024) return setErro("Arquivo acima de 10 MB.");
+            onEscolher(r);
+          } catch { setErro("Não foi possível ler o arquivo."); } finally { setPreparando(false); }
+        }} />
+    </div>
+  );
+}
+
+function Checklist({ itens }: { itens: [string, boolean][] }) {
+  const ok = itens.filter(([, v]) => v).length;
+  return (
+    <Secao titulo={`Seu cadastro: ${ok} de ${itens.length} itens`} icone={<ClipboardCheck className="size-5" />} sub="Com tudo completo, a P1 gera sua ficha de curso, mapa de efetivo e certidões sem precisar te procurar">
+      <div className="h-2 overflow-hidden rounded-full bg-caqui-100"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(ok / itens.length) * 100}%` }} /></div>
+      <ul className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+        {itens.map(([r, v]) => <li key={r} className={cx("flex items-center gap-1.5", v ? "text-emerald-700" : "text-amber-700")}>
+          {v ? <CheckCircle2 className="size-4" /> : <span className="inline-block size-4 rounded-full border-2 border-current" />}{r}</li>)}
+      </ul>
+    </Secao>
   );
 }
 

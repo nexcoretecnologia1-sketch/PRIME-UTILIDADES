@@ -84,6 +84,9 @@ export function pendenciasCadastro(p: Policial, mp: Map<string, PostoGrad>): str
   if (!ehCivil(p, mp)) {
     if (!p.posto_id) out.push("Posto/graduação");
     if (!p.data_admissao) out.push("Data de admissão");
+    if (!p.sexo) out.push("Sexo");
+    if (!p.doc_identidade_path) out.push("Identidade Funcional (anexo)");
   }
+  if ((p.cnh_numero || p.cnh_categoria) && !p.doc_cnh_path) out.push("CNH (anexo)");
   return out;
 }

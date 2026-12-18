@@ -32,6 +32,20 @@ export async function foto3x4(file: File): Promise<Blob> {
   return new Promise((res) => c.toBlob((b) => res(b!), "image/jpeg", 0.85));
 }
 
+/** Documento fotografado (Identidade, CNH): reduz para no máx. 1800px em JPEG, legível e leve. PDF passa direto. */
+export async function reduzirDocumento(file: File): Promise<File> {
+  if (file.type === "application/pdf") return file;
+  const img = await carregarImg(await lerArquivo(file));
+  const k = Math.min(1, 1800 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const b: Blob = await new Promise((res) => c.toBlob((x) => res(x!), "image/jpeg", 0.85));
+  return new File([b], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+}
+
 /** Reduz logos/brasões mantendo proporção (máx. 512px) em PNG. */
 export async function reduzirLogo(file: File): Promise<Blob> {
   const img = await carregarImg(await lerArquivo(file));

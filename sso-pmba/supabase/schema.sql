@@ -1416,3 +1416,95 @@ language sql stable security definer set search_path = public, auth, extensions 
 $$;
 revoke all on function public.gpe_auth_id(text) from public, anon, authenticated;
 grant execute on function public.gpe_auth_id(text) to service_role;
+-- =====================================================================
+-- Portal do PM: dados para os documentos automáticos + anexos (Identidade Funcional e CNH)
+-- =====================================================================
+-- O policial envia os anexos pelo portal para <opm>/portal/<aleatório>.<ext> no bucket privado "arquivos"
+-- (só PDF ou imagem). Ninguém de fora lê: a leitura continua restrita aos gestores da OPM.
+drop policy if exists arquivos_portal_upload on storage.objects;
+create policy arquivos_portal_upload on storage.objects for insert to anon, authenticated
+  with check (bucket_id = 'arquivos' and (storage.foldername(name))[2] = 'portal'
+              and array_length(storage.foldername(name), 1) = 2
+              and lower(storage.extension(name)) in ('pdf','jpg','jpeg','png','webp')
+              and public.portal_upload_permitido((storage.foldername(name))[1]));
+
+create or replace function public._portal_doc(p_opm uuid, p_caminho text) returns text
+language sql immutable as $$
+  select case when p_caminho ~ ('^' || p_opm::text || '/portal/[A-Za-z0-9_-]+\.(pdf|jpg|jpeg|png|webp)$') then p_caminho end
+$$;
+
+create or replace function public.portal_enviar(p_token text, p_dados jsonb) returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_opm uuid; v_id uuid; v_mat text := trim(p_dados->>'matricula'); v_cpf text := p_dados->>'cpf';
+        v_existente public.policiais; v_pin_atual text;
+        v_sexo text := nullif(p_dados->>'sexo','');
+begin
+  select id into v_opm from public.opm where portal_token = p_token and portal_ativo;
+  if v_opm is null then raise exception 'Link inválido ou desativado'; end if;
+  if coalesce(v_mat,'') = '' or length(public._so_digitos(v_cpf)) <> 11 then
+    raise exception 'Matrícula e CPF são obrigatórios';
+  end if;
+  if v_sexo is not null and v_sexo not in ('M','F') then v_sexo := null; end if;
+
+  select * into v_existente from public.policiais where opm_id = v_opm and matricula = v_mat;
+  if v_existente.id is not null and public._so_digitos(v_existente.cpf) <> public._so_digitos(v_cpf) then
+    raise exception 'Matrícula já cadastrada com outro CPF. Procure a P1.';
+  end if;
+
+  insert into public.policiais as p (opm_id, matricula, cpf, nome_completo, nome_guerra, posto_id, rg,
+      data_nascimento, data_admissao, tipo_sanguineo, telefone, email, cep, logradouro, numero, complemento,
+      bairro, cidade, uf, setor_id, cnh_numero, cnh_categoria, cnh_validade, foto_url,
+      cargo_funcao, sexo, quadro, plano_saude, plano_saude_numero, doc_identidade_path, doc_cnh_path,
+      situacao_cadastro, origem)
+  values (v_opm, v_mat, v_cpf, upper(p_dados->>'nome_completo'), upper(p_dados->>'nome_guerra'),
+      nullif(p_dados->>'posto_id','')::uuid, p_dados->>'rg',
+      nullif(p_dados->>'data_nascimento','')::date, nullif(p_dados->>'data_admissao','')::date,
+      nullif(p_dados->>'tipo_sanguineo',''), p_dados->>'telefone', p_dados->>'email', p_dados->>'cep',
+      p_dados->>'logradouro', p_dados->>'numero', p_dados->>'complemento', p_dados->>'bairro',
+      p_dados->>'cidade', coalesce(p_dados->>'uf','BA'), nullif(p_dados->>'setor_id','')::uuid,
+      p_dados->>'cnh_numero', nullif(p_dados->>'cnh_categoria',''), nullif(p_dados->>'cnh_validade','')::date,
+      nullif(p_dados->>'foto_url',''), nullif(trim(p_dados->>'cargo_funcao'),''),
+      v_sexo, nullif(trim(p_dados->>'quadro'),''), nullif(trim(p_dados->>'plano_saude'),''),
+      nullif(trim(p_dados->>'plano_saude_numero'),''),
+      public._portal_doc(v_opm, p_dados->>'doc_identidade_path'), public._portal_doc(v_opm, p_dados->>'doc_cnh_path'),
+      'aguardando_conferencia', 'portal')
+  on conflict (opm_id, matricula) do update set
+      nome_completo = excluded.nome_completo, nome_guerra = excluded.nome_guerra,
+      posto_id = coalesce(excluded.posto_id, p.posto_id), rg = excluded.rg,
+      data_nascimento = excluded.data_nascimento, data_admissao = excluded.data_admissao,
+      tipo_sanguineo = excluded.tipo_sanguineo, telefone = excluded.telefone, email = excluded.email,
+      cep = excluded.cep, logradouro = excluded.logradouro, numero = excluded.numero,
+      complemento = excluded.complemento, bairro = excluded.bairro, cidade = excluded.cidade, uf = excluded.uf,
+      setor_id = coalesce(excluded.setor_id, p.setor_id), cnh_numero = excluded.cnh_numero,
+      cnh_categoria = excluded.cnh_categoria, cnh_validade = excluded.cnh_validade,
+      foto_url = coalesce(excluded.foto_url, p.foto_url),
+      cargo_funcao = excluded.cargo_funcao,
+      sexo = coalesce(excluded.sexo, p.sexo), quadro = coalesce(excluded.quadro, p.quadro),
+      plano_saude = excluded.plano_saude, plano_saude_numero = excluded.plano_saude_numero,
+      doc_identidade_path = coalesce(excluded.doc_identidade_path, p.doc_identidade_path),
+      doc_cnh_path = coalesce(excluded.doc_cnh_path, p.doc_cnh_path),
+      situacao_cadastro = 'aguardando_conferencia'
+  returning id into v_id;
+
+  -- PIN (assinatura eletrônica): 4 a 6 dígitos, gravado apenas como hash bcrypt
+  if coalesce(p_dados->>'pin','') <> '' then
+    if p_dados->>'pin' !~ '^\d{4,6}$' then raise exception 'PIN deve ter de 4 a 6 dígitos'; end if;
+    select pin_hash into v_pin_atual from public.assinaturas_pin where policial_id = v_id;
+    if v_pin_atual is not null and crypt(coalesce(p_dados->>'pin_atual',''), v_pin_atual) <> v_pin_atual then
+      raise exception 'PIN atual incorreto';
+    end if;
+    insert into public.assinaturas_pin (policial_id, pin_hash) values (v_id, crypt(p_dados->>'pin', gen_salt('bf', 10)))
+    on conflict (policial_id) do update set pin_hash = excluded.pin_hash, tentativas = 0, bloqueado_ate = null, atualizado_em = now();
+  end if;
+
+  -- 3 opções de férias
+  if p_dados ? 'ferias' and jsonb_typeof(p_dados->'ferias') = 'object' then
+    insert into public.ferias (opm_id, policial_id, exercicio, parcelamento, opcoes, status)
+    values (v_opm, v_id, (p_dados->'ferias'->>'exercicio')::int,
+            coalesce(p_dados->'ferias'->>'parcelamento','30'), p_dados->'ferias'->'opcoes', 'Aguardando Análise')
+    on conflict (policial_id, exercicio) do update
+      set opcoes = excluded.opcoes, parcelamento = excluded.parcelamento
+      where public.ferias.status = 'Aguardando Análise';
+  end if;
+  return v_id;
+end $$;

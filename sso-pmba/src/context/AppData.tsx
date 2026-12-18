@@ -54,7 +54,7 @@ export function categoriaDoc(tipo: string): string {
   if (tipo.startsWith("CERTIDAO")) return "Certidões e Declarações";
   if (tipo.startsWith("MAPA")) return "Mapas CET / Substituição";
   return ({ PECULIO: "Pecúlio", FERIAS: "Férias", ANIVERSARIANTES: "Aniversariantes", ENTREGA: "Protocolo e Entregas",
-    PLANO_FERIAS: "Férias", AFASTAMENTOS: "Afastamentos", TESTE: "Testes do padrão", ELOGIO: "Elogios", ELEICAO: "Eleição do PM Padrão" } as Record<string, string>)[tipo] ?? "Outros";
+    PLANO_FERIAS: "Férias", AFASTAMENTOS: "Afastamentos", TESTE: "Testes do padrão", ELOGIO: "Elogios", ELEICAO: "Eleição do PM Padrão", ESTATISTICA: "Estatísticas" } as Record<string, string>)[tipo] ?? "Outros";
 }
 const MIME: Record<Formato, string> = { pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
