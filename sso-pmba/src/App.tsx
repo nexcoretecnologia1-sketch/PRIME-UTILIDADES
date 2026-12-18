@@ -1,0 +1,61 @@
+import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { Loader2 } from "lucide-react";
+import { useApp } from "./context/AppData";
+import { Layout } from "./components/Layout";
+import Login from "./pages/Login";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Peculio = lazy(() => import("./pages/Peculio"));
+const Importacao = lazy(() => import("./pages/Importacao"));
+const Mapas = lazy(() => import("./pages/Mapas"));
+const Ferias = lazy(() => import("./pages/Ferias"));
+const Afastamentos = lazy(() => import("./pages/Afastamentos"));
+const Entregas = lazy(() => import("./pages/Entregas"));
+const EntregaTerminal = lazy(() => import("./pages/EntregaTerminal"));
+const Certidoes = lazy(() => import("./pages/Certidoes"));
+const Relatorios = lazy(() => import("./pages/Relatorios"));
+const Configuracoes = lazy(() => import("./pages/Configuracoes"));
+const Portal = lazy(() => import("./pages/Portal"));
+
+export default function App() {
+  const { sessao, opm, carregando } = useApp();
+  return (
+    <Suspense fallback={<Carregando />}>
+    <Routes>
+      {/* Portal público do PM (link enviado por WhatsApp) */}
+      <Route path="/portal/:token" element={<Portal />} />
+      <Route path="*" element={
+        carregando ? (
+          <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
+        ) : !sessao || !opm ? <Login /> : <AreaRestrita />
+      } />
+    </Routes>
+    </Suspense>
+  );
+}
+
+function Carregando() {
+  return <div className="grid min-h-[50vh] place-items-center text-caqui"><Loader2 className="size-7 animate-spin" /></div>;
+}
+
+function AreaRestrita() {
+  return (
+    <Routes>
+      <Route path="/entregas/:id/terminal" element={<EntregaTerminal />} />
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="peculio" element={<Peculio />} />
+        <Route path="importacao" element={<Importacao />} />
+        <Route path="mapas" element={<Mapas />} />
+        <Route path="ferias" element={<Ferias />} />
+        <Route path="afastamentos" element={<Afastamentos />} />
+        <Route path="entregas" element={<Entregas />} />
+        <Route path="entregas/:id" element={<Entregas />} />
+        <Route path="certidoes" element={<Certidoes />} />
+        <Route path="relatorios" element={<Relatorios />} />
+        <Route path="configuracoes" element={<Configuracoes />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

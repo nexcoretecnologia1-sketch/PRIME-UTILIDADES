@@ -1,0 +1,203 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { backend } from "@/lib/backend";
+import type {
+  Afastamento, DocumentoEmitido, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
+  Sessao, Setor, TableName, Tabelas, TipoAfastamento,
+} from "@/lib/types";
+import { mapaPostos, ordenarEfetivo, type MapaPostos } from "@/lib/hierarquia";
+import { statusEfetivo, type Contexto } from "@/lib/status";
+import { baixar, imagemParaDoc } from "@/lib/imagem";
+import type { Cabecalho, Tabela, Texto } from "@/lib/documentos";
+
+type Dados = {
+  postos_graduacoes: PostoGrad[];
+  setores: Setor[];
+  tipos_afastamento: TipoAfastamento[];
+  policiais: Policial[];
+  ferias: Ferias[];
+  afastamentos: Afastamento[];
+  entregas_lotes: EntregaLote[];
+  entregas_itens: EntregaItem[];
+  modelos_documentos: ModeloDocumento[];
+  documentos_emitidos: DocumentoEmitido[];
+};
+const TABELAS = ["postos_graduacoes", "setores", "tipos_afastamento", "policiais", "ferias", "afastamentos",
+  "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos"] as const;
+
+const VAZIO: Dados = Object.fromEntries(TABELAS.map((t) => [t, []])) as unknown as Dados;
+
+export type Formato = "pdf" | "xlsx" | "docx";
+
+export interface PedidoEmissao {
+  tipo: string;               // PECULIO, MAPA_CET, ...
+  titulo: string;
+  subtitulo?: string;
+  formato: Formato;
+  arquivo: string;            // nome base do arquivo
+  tabela?: Tabela;
+  texto?: Texto;
+  policialId?: string | null;
+}
+
+interface Toast { id: number; msg: string; tipo: "ok" | "erro" | "info" }
+
+interface Ctx extends Dados {
+  modo: "supabase" | "demo";
+  sessao: Sessao | null;
+  opm: Opm | null;
+  carregando: boolean;
+  mp: MapaPostos;
+  tiposMap: Map<string, TipoAfastamento>;
+  setoresMap: Map<string, Setor>;
+  polMap: Map<string, Policial>;
+  efetivo: Policial[];               // SEMPRE ordenado pela hierarquia PMBA
+  ctxStatus: Contexto;
+  status: (p: Policial, data?: string) => string;
+  fotoUrl: (p: Pick<Policial, "foto_url"> | undefined | null) => string | null;
+  recarregar: (...t: TableName[]) => Promise<void>;
+  recarregarSessao: () => Promise<void>;
+  salvar: <T extends TableName>(t: T, row: Partial<Tabelas[T]>) => Promise<Tabelas[T]>;
+  excluir: (t: TableName, id: string) => Promise<void>;
+  salvarOpm: (patch: Partial<Opm>) => Promise<void>;
+  emitir: (p: PedidoEmissao) => Promise<string | null>;
+  toast: (msg: string, tipo?: Toast["tipo"]) => void;
+  toasts: Toast[];
+}
+
+const AppCtx = createContext<Ctx | null>(null);
+
+export function useApp() {
+  const c = useContext(AppCtx);
+  if (!c) throw new Error("useApp fora do provedor");
+  return c;
+}
+
+async function codigoVerificacao(txt: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+  const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [sessao, setSessao] = useState<Sessao | null>(null);
+  const [opm, setOpm] = useState<Opm | null>(null);
+  const [dados, setDados] = useState<Dados>(VAZIO);
+  const [carregando, setCarregando] = useState(true);
+  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const toast = useCallback((msg: string, tipo: Toast["tipo"] = "ok") => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, msg, tipo }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tipo === "erro" ? 6500 : 3500);
+  }, []);
+
+  const resolverFotos = useCallback(async (pols: Policial[]) => {
+    const caminhos = pols.map((p) => p.foto_url).filter(Boolean) as string[];
+    if (!caminhos.length) return;
+    const urls = await backend.urlsFotos(caminhos);
+    setFotos((f) => ({ ...f, ...urls }));
+  }, []);
+
+  const recarregar = useCallback(async (...ts: TableName[]) => {
+    const lista = ts.length ? ts : [...TABELAS];
+    const res = await Promise.all(lista.map((t) => backend.listar(t)));
+    setDados((d) => {
+      const novo = { ...d } as Record<string, unknown>;
+      lista.forEach((t, i) => { novo[t] = res[i]; });
+      return novo as Dados;
+    });
+    const iPol = lista.indexOf("policiais");
+    if (iPol >= 0) resolverFotos(res[iPol] as Policial[]);
+  }, [resolverFotos]);
+
+  const recarregarSessao = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const s = await backend.sessao();
+      setSessao(s);
+      if (s?.opmId && s.perfil !== "pm") {
+        setOpm(await backend.opm());
+        await recarregar();
+      } else {
+        setOpm(null);
+        setDados(VAZIO);
+      }
+    } catch (e) {
+      toast((e as Error).message, "erro");
+    } finally {
+      setCarregando(false);
+    }
+  }, [recarregar, toast]);
+
+  useEffect(() => { recarregarSessao(); }, [recarregarSessao]);
+
+  const mp = useMemo(() => mapaPostos(dados.postos_graduacoes), [dados.postos_graduacoes]);
+  const tiposMap = useMemo(() => new Map(dados.tipos_afastamento.map((t) => [t.id, t])), [dados.tipos_afastamento]);
+  const setoresMap = useMemo(() => new Map(dados.setores.map((s) => [s.id, s])), [dados.setores]);
+  const polMap = useMemo(() => new Map(dados.policiais.map((p) => [p.id, p])), [dados.policiais]);
+  const efetivo = useMemo(() => ordenarEfetivo(dados.policiais, mp), [dados.policiais, mp]);
+  const ctxStatus = useMemo<Contexto>(() => ({ afastamentos: dados.afastamentos, ferias: dados.ferias, tipos: tiposMap }),
+    [dados.afastamentos, dados.ferias, tiposMap]);
+  const status = useCallback((p: Policial, data?: string) => statusEfetivo(p, ctxStatus, data), [ctxStatus]);
+  const fotoUrl = useCallback((p: Pick<Policial, "foto_url"> | undefined | null) => {
+    const f = p?.foto_url;
+    if (!f) return null;
+    if (f.startsWith("data:") || f.startsWith("http")) return f;
+    return fotos[f] ?? null;
+  }, [fotos]);
+
+  const salvar = useCallback(async <T extends TableName>(t: T, row: Partial<Tabelas[T]>) => {
+    const r = await backend.salvar(t, row);
+    // atualizações de afastamento/férias mexem no status do Pecúlio (trigger no banco)
+    await recarregar(t, ...(t === "afastamentos" || t === "ferias" ? (["policiais"] as TableName[]) : []));
+    return r;
+  }, [recarregar]);
+
+  const excluir = useCallback(async (t: TableName, id: string) => {
+    await backend.excluir(t, id);
+    const dep: Partial<Record<TableName, TableName[]>> = {
+      policiais: ["ferias", "afastamentos", "entregas_itens"], entregas_lotes: ["entregas_itens"],
+      afastamentos: ["policiais"], ferias: ["policiais"],
+    };
+    await recarregar(t, ...(dep[t] ?? []));
+  }, [recarregar]);
+
+  const salvarOpm = useCallback(async (patch: Partial<Opm>) => {
+    setOpm(await backend.salvarOpm(patch));
+  }, []);
+
+  const emitir = useCallback(async (p: PedidoEmissao) => {
+    if (!opm) return null;
+    try {
+      const numero = await backend.registrarDocumento(p.tipo, p.titulo, p.formato, p.policialId);
+      const emitidoEm = new Date();
+      const [brasao, logo] = await Promise.all([imagemParaDoc(opm.brasao_url), imagemParaDoc(opm.logo_url)]);
+      const cab: Cabecalho = {
+        opm, numero, emitidoEm, titulo: p.titulo, subtitulo: p.subtitulo, brasao, logo,
+        codigo: await codigoVerificacao(`${opm.id}|${numero}|${emitidoEm.toISOString()}`),
+      };
+      // jsPDF / docx / SheetJS só são carregados na primeira emissão
+      const { docxTabela, docxTexto, pdfTabela, pdfTexto, xlsxTabela } = await import("@/lib/documentos");
+      let blob: Blob;
+      if (p.texto) blob = p.formato === "docx" ? await docxTexto(cab, p.texto) : pdfTexto(cab, p.texto);
+      else if (p.tabela) {
+        blob = p.formato === "pdf" ? pdfTabela(cab, p.tabela) : p.formato === "xlsx" ? xlsxTabela(cab, p.tabela) : await docxTabela(cab, p.tabela);
+      } else throw new Error("Nada para emitir");
+      const seguro = p.arquivo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "_");
+      baixar(blob, `${seguro}_${numero.replace("/", "-")}.${p.formato}`);
+      toast(`Documento nº ${numero} emitido (${p.formato.toUpperCase()}).`);
+      recarregar("documentos_emitidos");
+      return numero;
+    } catch (e) {
+      toast(`Falha ao emitir: ${(e as Error).message}`, "erro");
+      return null;
+    }
+  }, [opm, recarregar, toast]);
+
+  const valor: Ctx = {
+    ...dados, modo: backend.modo, sessao, opm, carregando, mp, tiposMap, setoresMap, polMap, efetivo, ctxStatus, status, fotoUrl,
+    recarregar, recarregarSessao, salvar, excluir, salvarOpm, emitir, toast, toasts,
+  };
+  return <AppCtx.Provider value={valor}>{children}</AppCtx.Provider>;
+}

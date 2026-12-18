@@ -1,0 +1,711 @@
+-- =====================================================================
+-- SSO — Sistema de Gestão de Pessoal (P1/RH) — Multiunidade PMBA
+-- Banco: Supabase (PostgreSQL 15+). Execute inteiro no SQL Editor.
+-- Idempotente: pode ser executado novamente sem perder dados.
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+create extension if not exists unaccent;
+
+-- ---------------------------------------------------------------------
+-- 1. UNIDADE (OPM) — configuração e padrão único de documentos
+-- ---------------------------------------------------------------------
+create table if not exists public.opm (
+  id                    uuid primary key default gen_random_uuid(),
+  sistema_nome          text not null default 'Sistema de Gestão de Pessoal',
+  sistema_sigla         text not null default 'SSO',
+  instituicao           text not null default 'POLÍCIA MILITAR DA BAHIA',
+  cpr                   text,                      -- Comando Regional
+  nome_oficial          text not null default 'Unidade Policial Militar',
+  sigla                 text,                      -- ex.: 99ª CIPM
+  endereco              text,
+  cidade_uf             text,
+  telefone              text,
+  email                 text,
+  logo_url              text,                      -- logo da unidade (bucket institucional)
+  brasao_url            text,                      -- brasão Bahia/PMBA (bucket institucional)
+  comandante_nome       text,
+  comandante_posto      text,
+  chefe_p1_nome         text,
+  chefe_p1_posto        text,
+  cet_percentuais       int[] not null default '{10,15,20,25,30}',
+  portal_token          text not null unique default encode(gen_random_bytes(12), 'hex'),
+  portal_ativo          boolean not null default true,
+  rodape_texto          text default 'Documento gerado eletronicamente pelo SSO.',
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+
+-- Perfis de acesso (1 usuário do Supabase Auth -> 1 OPM)
+create table if not exists public.usuarios (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  opm_id      uuid not null references public.opm(id) on delete cascade,
+  nome        text,
+  perfil      text not null default 'gestor' check (perfil in ('admin','gestor','pm')),
+  policial_id uuid,                                  -- quando perfil = 'pm'
+  created_at  timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------
+-- 2. TABELAS DE APOIO (configuráveis por OPM)
+-- ---------------------------------------------------------------------
+-- Postos e graduações com PESO de precedência (menor peso = maior posto)
+create table if not exists public.postos_graduacoes (
+  id        uuid primary key default gen_random_uuid(),
+  opm_id    uuid not null references public.opm(id) on delete cascade,
+  sigla     text not null,
+  descricao text,
+  peso      int  not null,
+  ativo     boolean not null default true,
+  unique (opm_id, sigla)
+);
+
+create table if not exists public.setores (
+  id      uuid primary key default gen_random_uuid(),
+  opm_id  uuid not null references public.opm(id) on delete cascade,
+  nome    text not null,
+  ativo   boolean not null default true,
+  unique (opm_id, nome)
+);
+
+create table if not exists public.tipos_afastamento (
+  id                uuid primary key default gen_random_uuid(),
+  opm_id            uuid not null references public.opm(id) on delete cascade,
+  nome              text not null,
+  status_resultante text not null,           -- status gravado no Pecúlio durante o afastamento
+  cor               text not null default '#90816A',
+  sistema           boolean not null default false,  -- tipos padrão não podem ser excluídos
+  unique (opm_id, nome)
+);
+
+-- ---------------------------------------------------------------------
+-- 3. PECÚLIO DIGITAL (efetivo)
+-- ---------------------------------------------------------------------
+create table if not exists public.policiais (
+  id                    uuid primary key default gen_random_uuid(),
+  opm_id                uuid not null references public.opm(id) on delete cascade,
+  -- pessoais / funcionais
+  foto_url              text,                           -- caminho no bucket privado "fotos"
+  posto_id              uuid references public.postos_graduacoes(id) on delete set null,
+  nome_completo         text not null,
+  nome_guerra           text,
+  matricula             text not null,
+  cpf                   text not null,
+  rg                    text,
+  data_nascimento       date,
+  data_admissao         date,
+  tipo_sanguineo        text check (tipo_sanguineo in ('A+','A-','B+','B-','AB+','AB-','O+','O-')),
+  telefone              text,
+  email                 text,
+  cep                   text,
+  logradouro            text,
+  numero                text,
+  complemento           text,
+  bairro                text,
+  cidade                text,
+  uf                    text default 'BA',
+  status_funcional      text not null default 'Ativo',
+  setor_id              uuid references public.setores(id) on delete set null,
+  -- habilitação
+  cnh_numero            text,
+  cnh_categoria         text check (cnh_categoria in ('A','B','AB','C','D','E','AC','AD','AE')),
+  cnh_validade          date,
+  taf_validade          date,
+  -- gratificações
+  recebe_cet            boolean not null default false,
+  cet_percentual        int,
+  cet_portaria          text,
+  cet_viatura           text,
+  recebe_substituicao   boolean not null default false,
+  subst_cargo           text,
+  subst_posto_id        uuid references public.postos_graduacoes(id) on delete set null,
+  subst_titular_id      uuid references public.policiais(id) on delete set null,
+  subst_titular_nome    text,
+  subst_inicio          date,
+  subst_fim             date,
+  subst_portaria        text,
+  -- fluxo de conferência
+  situacao_cadastro     text not null default 'aprovado'
+                        check (situacao_cadastro in ('aprovado','aguardando_conferencia')),
+  origem                text not null default 'rh' check (origem in ('rh','portal','importacao')),
+  observacoes           text,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now(),
+  unique (opm_id, matricula),
+  constraint cet_coerente check (not recebe_cet or cet_percentual is not null)
+);
+create index if not exists policiais_opm_idx on public.policiais(opm_id);
+
+-- Assinatura eletrônica (PIN): tabela isolada, com RLS e SEM políticas =>
+-- inacessível pelo navegador; só as funções SECURITY DEFINER leem/gravam.
+create table if not exists public.assinaturas_pin (
+  policial_id     uuid primary key references public.policiais(id) on delete cascade,
+  pin_hash        text not null,                 -- bcrypt (pgcrypto)
+  tentativas      int  not null default 0,
+  bloqueado_ate   timestamptz,
+  atualizado_em   timestamptz not null default now()
+);
+create index if not exists policiais_posto_idx on public.policiais(posto_id);
+
+-- ---------------------------------------------------------------------
+-- 4. FÉRIAS (3 opções -> definição do RH)
+-- ---------------------------------------------------------------------
+create table if not exists public.ferias (
+  id                uuid primary key default gen_random_uuid(),
+  opm_id            uuid not null references public.opm(id) on delete cascade,
+  policial_id       uuid not null references public.policiais(id) on delete cascade,
+  exercicio         int  not null,
+  parcelamento      text not null default '30' check (parcelamento in ('30','15+15','10+20','20+10','10+10+10')),
+  opcoes            jsonb not null default '[]',   -- [{"mes":1,"inicio":"2027-01-05"}, x3]
+  opcao_escolhida   int check (opcao_escolhida between 0 and 3),  -- 0 = alternativa do RH
+  data_inicio       date,
+  dias              int default 30,
+  data_fim          date generated always as (data_inicio + (dias - 1)) stored,
+  justificativa     text,
+  boletim           text,
+  status            text not null default 'Aguardando Análise'
+                    check (status in ('Aguardando Análise','Programado','Em Férias','Concluído','Indeferido')),
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  unique (policial_id, exercicio)
+);
+create index if not exists ferias_opm_idx on public.ferias(opm_id, exercicio);
+
+-- ---------------------------------------------------------------------
+-- 5. AFASTAMENTOS
+-- ---------------------------------------------------------------------
+create table if not exists public.afastamentos (
+  id            uuid primary key default gen_random_uuid(),
+  opm_id        uuid not null references public.opm(id) on delete cascade,
+  policial_id   uuid not null references public.policiais(id) on delete cascade,
+  tipo_id       uuid not null references public.tipos_afastamento(id),
+  data_inicio   date not null,
+  data_fim      date not null,
+  data_retorno  date generated always as (data_fim + 1) stored,
+  boletim       text,
+  observacoes   text,
+  created_at    timestamptz not null default now(),
+  check (data_fim >= data_inicio)
+);
+create index if not exists afast_opm_idx on public.afastamentos(opm_id, data_fim);
+
+-- ---------------------------------------------------------------------
+-- 6. PROTOCOLO DIGITAL / ENTREGAS COM ASSINATURA POR PIN
+-- ---------------------------------------------------------------------
+create table if not exists public.entregas_lotes (
+  id              uuid primary key default gen_random_uuid(),
+  opm_id          uuid not null references public.opm(id) on delete cascade,
+  titulo          text not null,
+  item_descricao  text not null,
+  quantidade      int  not null default 1,
+  data_entrega    date not null default current_date,
+  status          text not null default 'Aberto' check (status in ('Aberto','Encerrado')),
+  created_by      uuid references auth.users(id),
+  created_at      timestamptz not null default now()
+);
+
+create table if not exists public.entregas_itens (
+  id            uuid primary key default gen_random_uuid(),
+  opm_id        uuid not null references public.opm(id) on delete cascade,
+  lote_id       uuid not null references public.entregas_lotes(id) on delete cascade,
+  policial_id   uuid not null references public.policiais(id) on delete cascade,
+  assinado_em   timestamptz,
+  hash          text,                            -- SHA-256 do carimbo
+  carimbo       jsonb,                           -- snapshot: posto, nome, matrícula, data/hora
+  canal         text check (canal in ('presencial','link')),
+  unique (lote_id, policial_id)
+);
+
+-- ---------------------------------------------------------------------
+-- 7. CERTIDÕES / MODELOS / NUMERAÇÃO DE CONTROLE
+-- ---------------------------------------------------------------------
+create table if not exists public.modelos_documentos (
+  id          uuid primary key default gen_random_uuid(),
+  opm_id      uuid not null references public.opm(id) on delete cascade,
+  codigo      text not null,            -- CTS, VINCULO, NADA_CONSTA, FERIAS_LP, ou personalizado
+  titulo      text not null,
+  corpo       text not null,            -- texto com {{VARIAVEIS}}
+  created_at  timestamptz not null default now(),
+  unique (opm_id, codigo)
+);
+
+create table if not exists public.controle_numeracao (
+  opm_id  uuid not null references public.opm(id) on delete cascade,
+  ano     int  not null,
+  ultimo  int  not null default 0,
+  primary key (opm_id, ano)
+);
+
+create table if not exists public.documentos_emitidos (
+  id              uuid primary key default gen_random_uuid(),
+  opm_id          uuid not null references public.opm(id) on delete cascade,
+  numero_controle text not null,
+  tipo            text not null,          -- PECULIO, MAPA_CET, MAPA_SUBST, FERIAS, CERTIDAO, ANIVERSARIANTES, ENTREGA
+  titulo          text not null,
+  formato         text not null check (formato in ('pdf','xlsx','docx')),
+  policial_id     uuid references public.policiais(id) on delete set null,
+  emitido_por     uuid references auth.users(id),
+  emitido_em      timestamptz not null default now(),
+  unique (opm_id, numero_controle)
+);
+
+-- =====================================================================
+-- FUNÇÕES AUXILIARES DE SEGURANÇA
+-- =====================================================================
+create or replace function public.current_opm_id() returns uuid
+language sql stable security definer set search_path = public, extensions as $$
+  select opm_id from public.usuarios where id = auth.uid()
+$$;
+
+create or replace function public.is_gestor() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and perfil in ('admin','gestor'))
+$$;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and perfil = 'admin')
+$$;
+
+create or replace function public.current_policial_id() returns uuid
+language sql stable security definer set search_path = public, extensions as $$
+  select policial_id from public.usuarios where id = auth.uid()
+$$;
+
+-- updated_at automático
+create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
+begin new.updated_at := now(); return new; end $$;
+
+drop trigger if exists t_opm_touch on public.opm;
+create trigger t_opm_touch before update on public.opm for each row execute function public.touch_updated_at();
+drop trigger if exists t_pol_touch on public.policiais;
+create trigger t_pol_touch before update on public.policiais for each row execute function public.touch_updated_at();
+drop trigger if exists t_fer_touch on public.ferias;
+create trigger t_fer_touch before update on public.ferias for each row execute function public.touch_updated_at();
+
+-- Seeds padrão ao criar uma OPM (postos PMBA, setores, tipos de afastamento, modelos)
+create or replace function public.seed_opm() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  insert into public.postos_graduacoes (opm_id, sigla, descricao, peso) values
+    (new.id,'CEL PM','Coronel',10),(new.id,'TEN CEL PM','Tenente-Coronel',20),
+    (new.id,'MAJ PM','Major',30),(new.id,'CAP PM','Capitão',40),
+    (new.id,'1º TEN PM','Primeiro-Tenente',50),(new.id,'TEN PM','Tenente',50),
+    (new.id,'ASP PM','Aspirante a Oficial',60),(new.id,'ST PM','Subtenente',70),
+    (new.id,'1º SGT PM','Primeiro-Sargento',80),(new.id,'SGT RR PM','Sargento (RR)',90),
+    (new.id,'AL SGT PM','Aluno Sargento',100),(new.id,'CB PM','Cabo',110),
+    (new.id,'AL CB PM','Aluno Cabo',120),(new.id,'SD 1ª CL PM','Soldado de 1ª Classe',130),
+    (new.id,'AL SD PM','Aluno Soldado',140)
+  on conflict do nothing;
+
+  insert into public.setores (opm_id, nome)
+  select new.id, s from unnest(array['Sede','P1','P3','P4','SPO','1º Pelotão','2º Pelotão',
+    'Companhia Destacada','Guarnição/VTR']) s
+  on conflict do nothing;
+
+  insert into public.tipos_afastamento (opm_id, nome, status_resultante, cor, sistema) values
+    (new.id,'Licença Médica','Licença Médica','#B45309',true),
+    (new.id,'Licença Prêmio','Licença Prêmio','#7D7364',true),
+    (new.id,'Curso / Estágio','Curso','#4A6A8A',true)
+  on conflict do nothing;
+  return new;
+end $$;
+
+drop trigger if exists t_seed_opm on public.opm;
+create trigger t_seed_opm after insert on public.opm for each row execute function public.seed_opm();
+
+-- Primeiro acesso: o usuário autenticado cria sua OPM e vira admin
+create or replace function public.criar_opm_inicial(p_nome text, p_sigla text default null)
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Não autenticado'; end if;
+  if exists(select 1 from public.usuarios where id = auth.uid()) then
+    raise exception 'Usuário já vinculado a uma OPM';
+  end if;
+  insert into public.opm (nome_oficial, sigla) values (p_nome, p_sigla) returning id into v_id;
+  insert into public.usuarios (id, opm_id, perfil, nome)
+    values (auth.uid(), v_id, 'admin', (select email from auth.users where id = auth.uid()));
+  return v_id;
+end $$;
+
+-- Numeração de controle sequencial por OPM/ano: 0001/2026
+create or replace function public.registrar_documento(
+  p_tipo text, p_titulo text, p_formato text, p_policial_id uuid default null
+) returns text language plpgsql security definer set search_path = public, extensions as $$
+declare v_opm uuid := public.current_opm_id(); v_ano int := extract(year from now()); v_n int; v_num text;
+begin
+  if not public.is_gestor() then raise exception 'Sem permissão'; end if;
+  insert into public.controle_numeracao (opm_id, ano, ultimo) values (v_opm, v_ano, 1)
+  on conflict (opm_id, ano) do update set ultimo = controle_numeracao.ultimo + 1
+  returning ultimo into v_n;
+  v_num := lpad(v_n::text, 4, '0') || '/' || v_ano;
+  insert into public.documentos_emitidos (opm_id, numero_controle, tipo, titulo, formato, policial_id, emitido_por)
+  values (v_opm, v_num, p_tipo, p_titulo, p_formato, p_policial_id, auth.uid());
+  return v_num;
+end $$;
+
+-- =====================================================================
+-- AUTOMAÇÃO DE STATUS (férias e afastamentos) — rodar diariamente
+-- =====================================================================
+create or replace function public.atualizar_status_funcional() returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  update public.ferias set status = 'Em Férias'
+   where status = 'Programado' and current_date between data_inicio and data_fim;
+  update public.ferias set status = 'Concluído'
+   where status in ('Programado','Em Férias') and current_date > data_fim;
+
+  update public.policiais p set status_funcional = coalesce(
+    (select t.status_resultante from public.afastamentos a
+       join public.tipos_afastamento t on t.id = a.tipo_id
+      where a.policial_id = p.id and current_date between a.data_inicio and a.data_fim
+      order by a.data_inicio desc limit 1),
+    (select 'Em Férias' from public.ferias f
+      where f.policial_id = p.id and f.status = 'Em Férias' limit 1),
+    'Ativo')
+  where p.status_funcional is distinct from coalesce(
+    (select t.status_resultante from public.afastamentos a
+       join public.tipos_afastamento t on t.id = a.tipo_id
+      where a.policial_id = p.id and current_date between a.data_inicio and a.data_fim
+      order by a.data_inicio desc limit 1),
+    (select 'Em Férias' from public.ferias f
+      where f.policial_id = p.id and f.status = 'Em Férias' limit 1),
+    'Ativo');
+end $$;
+
+-- Recalcula também quando um afastamento/férias é gravado
+create or replace function public.t_recalcular_status() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if pg_trigger_depth() > 1 then return null; end if;   -- evita recursão
+  perform public.atualizar_status_funcional();
+  return null;
+end $$;
+
+drop trigger if exists t_afast_status on public.afastamentos;
+create trigger t_afast_status after insert or update or delete on public.afastamentos
+  for each statement execute function public.t_recalcular_status();
+drop trigger if exists t_ferias_status on public.ferias;
+create trigger t_ferias_status after insert or update of data_inicio, dias, status on public.ferias
+  for each statement execute function public.t_recalcular_status();
+
+-- Agendamento diário 00:05 (habilite a extensão pg_cron em Database > Extensions)
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'sso_status_diario';
+    perform cron.schedule('sso_status_diario', '5 3 * * *', 'select public.atualizar_status_funcional()');
+  end if;
+end $$;
+
+-- =====================================================================
+-- VIEW: efetivo ordenado pela REGRA DE OURO (hierarquia + antiguidade)
+-- =====================================================================
+create or replace view public.v_efetivo_ordenado with (security_invoker = true) as
+select p.*, pg.sigla as posto_sigla, pg.peso as posto_peso, s.nome as setor_nome,
+       row_number() over (partition by p.opm_id
+         order by pg.peso nulls last, p.data_admissao nulls last, p.data_nascimento nulls last, p.nome_completo) as ordem
+from public.policiais p
+left join public.postos_graduacoes pg on pg.id = p.posto_id
+left join public.setores s on s.id = p.setor_id;
+
+-- =====================================================================
+-- PORTAL DO PM (acesso anônimo por link da unidade + Matrícula + CPF)
+-- =====================================================================
+create or replace function public._so_digitos(t text) returns text
+language sql immutable as $$ select regexp_replace(coalesce(t,''), '\D', '', 'g') $$;
+
+create or replace function public.portal_info(p_token text) returns jsonb
+language sql stable security definer set search_path = public, extensions as $$
+  select jsonb_build_object(
+    'opm', jsonb_build_object('id', o.id, 'sistema_sigla', o.sistema_sigla, 'sistema_nome', o.sistema_nome,
+       'nome_oficial', o.nome_oficial, 'sigla', o.sigla, 'cpr', o.cpr, 'logo_url', o.logo_url,
+       'brasao_url', o.brasao_url, 'instituicao', o.instituicao),
+    'postos', (select coalesce(jsonb_agg(jsonb_build_object('id',id,'sigla',sigla,'peso',peso) order by peso),'[]')
+                 from public.postos_graduacoes where opm_id = o.id and ativo),
+    'setores', (select coalesce(jsonb_agg(jsonb_build_object('id',id,'nome',nome) order by nome),'[]')
+                 from public.setores where opm_id = o.id and ativo))
+  from public.opm o where o.portal_token = p_token and o.portal_ativo
+$$;
+
+create or replace function public._portal_policial(p_token text, p_matricula text, p_cpf text)
+returns public.policiais language sql stable security definer set search_path = public, extensions as $$
+  select p.* from public.policiais p join public.opm o on o.id = p.opm_id
+   where o.portal_token = p_token and o.portal_ativo
+     and p.matricula = trim(p_matricula) and public._so_digitos(p.cpf) = public._so_digitos(p_cpf)
+$$;
+
+create or replace function public.portal_acessar(p_token text, p_matricula text, p_cpf text) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare p public.policiais;
+begin
+  p := public._portal_policial(p_token, p_matricula, p_cpf);
+  if p.id is null then return null; end if;
+  return jsonb_build_object(
+    'policial', to_jsonb(p),
+    'tem_pin', exists(select 1 from public.assinaturas_pin where policial_id = p.id),
+    'ferias', (select coalesce(jsonb_agg(to_jsonb(f) order by exercicio desc),'[]') from public.ferias f where f.policial_id = p.id),
+    'entregas', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'titulo', l.titulo,
+                   'item_descricao', l.item_descricao, 'quantidade', l.quantidade, 'assinado_em', i.assinado_em, 'hash', i.hash)),'[]')
+                 from public.entregas_itens i join public.entregas_lotes l on l.id = i.lote_id
+                 where i.policial_id = p.id and l.status = 'Aberto'));
+end $$;
+
+-- Envio/atualização cadastral pelo próprio PM. Entra "Aguardando Conferência RH".
+create or replace function public.portal_enviar(p_token text, p_dados jsonb) returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_opm uuid; v_id uuid; v_mat text := trim(p_dados->>'matricula'); v_cpf text := p_dados->>'cpf';
+        v_existente public.policiais; v_pin_atual text;
+begin
+  select id into v_opm from public.opm where portal_token = p_token and portal_ativo;
+  if v_opm is null then raise exception 'Link inválido ou desativado'; end if;
+  if coalesce(v_mat,'') = '' or length(public._so_digitos(v_cpf)) <> 11 then
+    raise exception 'Matrícula e CPF são obrigatórios';
+  end if;
+
+  select * into v_existente from public.policiais where opm_id = v_opm and matricula = v_mat;
+  if v_existente.id is not null and public._so_digitos(v_existente.cpf) <> public._so_digitos(v_cpf) then
+    raise exception 'Matrícula já cadastrada com outro CPF. Procure a P1.';
+  end if;
+
+  insert into public.policiais as p (opm_id, matricula, cpf, nome_completo, nome_guerra, posto_id, rg,
+      data_nascimento, data_admissao, tipo_sanguineo, telefone, email, cep, logradouro, numero, complemento,
+      bairro, cidade, uf, setor_id, cnh_numero, cnh_categoria, cnh_validade, foto_url,
+      situacao_cadastro, origem)
+  values (v_opm, v_mat, v_cpf, upper(p_dados->>'nome_completo'), upper(p_dados->>'nome_guerra'),
+      nullif(p_dados->>'posto_id','')::uuid, p_dados->>'rg',
+      nullif(p_dados->>'data_nascimento','')::date, nullif(p_dados->>'data_admissao','')::date,
+      nullif(p_dados->>'tipo_sanguineo',''), p_dados->>'telefone', p_dados->>'email', p_dados->>'cep',
+      p_dados->>'logradouro', p_dados->>'numero', p_dados->>'complemento', p_dados->>'bairro',
+      p_dados->>'cidade', coalesce(p_dados->>'uf','BA'), nullif(p_dados->>'setor_id','')::uuid,
+      p_dados->>'cnh_numero', nullif(p_dados->>'cnh_categoria',''), nullif(p_dados->>'cnh_validade','')::date,
+      nullif(p_dados->>'foto_url',''), 'aguardando_conferencia', 'portal')
+  on conflict (opm_id, matricula) do update set
+      nome_completo = excluded.nome_completo, nome_guerra = excluded.nome_guerra,
+      posto_id = coalesce(excluded.posto_id, p.posto_id), rg = excluded.rg,
+      data_nascimento = excluded.data_nascimento, data_admissao = excluded.data_admissao,
+      tipo_sanguineo = excluded.tipo_sanguineo, telefone = excluded.telefone, email = excluded.email,
+      cep = excluded.cep, logradouro = excluded.logradouro, numero = excluded.numero,
+      complemento = excluded.complemento, bairro = excluded.bairro, cidade = excluded.cidade, uf = excluded.uf,
+      setor_id = coalesce(excluded.setor_id, p.setor_id), cnh_numero = excluded.cnh_numero,
+      cnh_categoria = excluded.cnh_categoria, cnh_validade = excluded.cnh_validade,
+      foto_url = coalesce(excluded.foto_url, p.foto_url),
+      situacao_cadastro = 'aguardando_conferencia'
+  returning id into v_id;
+
+  -- PIN (assinatura eletrônica): 4 a 6 dígitos, gravado apenas como hash bcrypt
+  if coalesce(p_dados->>'pin','') <> '' then
+    if p_dados->>'pin' !~ '^\d{4,6}$' then raise exception 'PIN deve ter de 4 a 6 dígitos'; end if;
+    select pin_hash into v_pin_atual from public.assinaturas_pin where policial_id = v_id;
+    if v_pin_atual is not null and crypt(coalesce(p_dados->>'pin_atual',''), v_pin_atual) <> v_pin_atual then
+      raise exception 'PIN atual incorreto';
+    end if;
+    insert into public.assinaturas_pin (policial_id, pin_hash) values (v_id, crypt(p_dados->>'pin', gen_salt('bf', 10)))
+    on conflict (policial_id) do update set pin_hash = excluded.pin_hash, tentativas = 0, bloqueado_ate = null, atualizado_em = now();
+  end if;
+
+  -- 3 opções de férias
+  if p_dados ? 'ferias' and jsonb_typeof(p_dados->'ferias') = 'object' then
+    insert into public.ferias (opm_id, policial_id, exercicio, parcelamento, opcoes, status)
+    values (v_opm, v_id, (p_dados->'ferias'->>'exercicio')::int,
+            coalesce(p_dados->'ferias'->>'parcelamento','30'), p_dados->'ferias'->'opcoes', 'Aguardando Análise')
+    on conflict (policial_id, exercicio) do update
+      set opcoes = excluded.opcoes, parcelamento = excluded.parcelamento
+      where public.ferias.status = 'Aguardando Análise';
+  end if;
+  return v_id;
+end $$;
+
+-- Validação de PIN + carimbo eletrônico (uso interno)
+create or replace function public._assinar(p_item uuid, p_pin text, p_canal text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare i public.entregas_itens; p public.policiais; a public.assinaturas_pin; pg text; l public.entregas_lotes;
+        v_agora timestamptz := now(); v_hash text; v_carimbo jsonb;
+begin
+  select * into i from public.entregas_itens where id = p_item for update;
+  if i.id is null then raise exception 'Item de entrega não encontrado'; end if;
+  if i.assinado_em is not null then raise exception 'Recebimento já assinado em %', to_char(i.assinado_em at time zone 'America/Bahia','DD/MM/YYYY HH24:MI'); end if;
+  select * into l from public.entregas_lotes where id = i.lote_id;
+  if l.status <> 'Aberto' then raise exception 'Lote encerrado'; end if;
+  select * into p from public.policiais where id = i.policial_id;
+  select * into a from public.assinaturas_pin where policial_id = p.id for update;
+  if a.policial_id is null then raise exception 'Policial sem Assinatura Eletrônica (PIN) cadastrada'; end if;
+  if a.bloqueado_ate is not null and a.bloqueado_ate > v_agora then
+    raise exception 'PIN bloqueado por tentativas incorretas até %', to_char(a.bloqueado_ate at time zone 'America/Bahia','HH24:MI');
+  end if;
+  if crypt(coalesce(p_pin,''), a.pin_hash) <> a.pin_hash then
+    -- a exceção desfaria o contador; por isso o erro é devolvido sem exceção
+    update public.assinaturas_pin set tentativas = tentativas + 1,
+      bloqueado_ate = case when tentativas + 1 >= 5 then v_agora + interval '15 minutes' end
+     where policial_id = p.id;
+    return jsonb_build_object('erro', case when a.tentativas + 1 >= 5
+      then 'PIN incorreto. Assinatura bloqueada por 15 minutos.'
+      else 'PIN incorreto. Tentativa ' || (a.tentativas + 1) || ' de 5.' end);
+  end if;
+  update public.assinaturas_pin set tentativas = 0, bloqueado_ate = null where policial_id = p.id;
+  perform set_config('sso.assinando', 'on', true);
+  select sigla into pg from public.postos_graduacoes where id = p.posto_id;
+  v_hash := upper(encode(digest(concat_ws('|', i.id, l.id, p.id, p.matricula, l.item_descricao,
+            to_char(v_agora at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US'), a.pin_hash), 'sha256'), 'hex'));
+  v_carimbo := jsonb_build_object('posto', pg, 'nome', p.nome_completo, 'nome_guerra', p.nome_guerra,
+     'matricula', p.matricula, 'data_hora', v_agora, 'hash', v_hash, 'canal', p_canal);
+  update public.entregas_itens set assinado_em = v_agora, hash = v_hash, carimbo = v_carimbo, canal = p_canal
+   where id = i.id;
+  return v_carimbo;
+end $$;
+revoke all on function public._assinar(uuid, text, text) from public, anon, authenticated;
+
+-- Assinatura presencial (terminal do setor, sessão do gestor)
+create or replace function public.assinar_recebimento(p_item uuid, p_pin text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not public.is_gestor() or not exists(select 1 from public.entregas_itens where id = p_item and opm_id = public.current_opm_id())
+    then raise exception 'Sem permissão'; end if;
+  return public._assinar(p_item, p_pin, 'presencial');
+end $$;
+
+-- Assinatura via link individual (Matrícula + CPF + PIN)
+create or replace function public.portal_assinar(p_token text, p_matricula text, p_cpf text, p_item uuid, p_pin text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare p public.policiais;
+begin
+  p := public._portal_policial(p_token, p_matricula, p_cpf);
+  if p.id is null or not exists(select 1 from public.entregas_itens where id = p_item and policial_id = p.id)
+    then raise exception 'Acesso negado'; end if;
+  return public._assinar(p_item, p_pin, 'link');
+end $$;
+
+-- Gestor redefine o PIN de um policial (ex.: esquecimento) — PIN temporário
+create or replace function public.redefinir_pin(p_policial uuid, p_pin text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not public.is_gestor() then raise exception 'Sem permissão'; end if;
+  if p_pin !~ '^\d{4,6}$' then raise exception 'PIN deve ter de 4 a 6 dígitos'; end if;
+  if not exists(select 1 from public.policiais where id = p_policial and opm_id = public.current_opm_id()) then
+    raise exception 'Policial não encontrado';
+  end if;
+  insert into public.assinaturas_pin (policial_id, pin_hash) values (p_policial, crypt(p_pin, gen_salt('bf', 10)))
+  on conflict (policial_id) do update set pin_hash = excluded.pin_hash, tentativas = 0, bloqueado_ate = null, atualizado_em = now();
+end $$;
+
+grant execute on function public.portal_info(text), public.portal_acessar(text,text,text),
+  public.portal_enviar(text,jsonb), public.portal_assinar(text,text,text,uuid,text) to anon, authenticated;
+grant execute on function public.assinar_recebimento(uuid,text), public.redefinir_pin(uuid,text),
+  public.registrar_documento(text,text,text,uuid), public.criar_opm_inicial(text,text) to authenticated;
+
+-- =====================================================================
+-- ROW LEVEL SECURITY — isolamento por OPM e por perfil
+-- =====================================================================
+alter table public.opm                 enable row level security;
+alter table public.usuarios            enable row level security;
+alter table public.postos_graduacoes   enable row level security;
+alter table public.setores             enable row level security;
+alter table public.tipos_afastamento   enable row level security;
+alter table public.policiais           enable row level security;
+alter table public.ferias              enable row level security;
+alter table public.afastamentos        enable row level security;
+alter table public.entregas_lotes      enable row level security;
+alter table public.entregas_itens      enable row level security;
+alter table public.modelos_documentos  enable row level security;
+alter table public.controle_numeracao  enable row level security;
+alter table public.assinaturas_pin     enable row level security;   -- sem políticas: fechado ao navegador
+alter table public.documentos_emitidos enable row level security;
+
+-- OPM: membros leem, admin altera
+drop policy if exists opm_select on public.opm;
+create policy opm_select on public.opm for select to authenticated using (id = public.current_opm_id());
+drop policy if exists opm_update on public.opm;
+create policy opm_update on public.opm for update to authenticated
+  using (id = public.current_opm_id() and public.is_admin()) with check (id = public.current_opm_id());
+
+-- Usuários: cada um vê os da sua OPM; admin gerencia
+drop policy if exists usu_select on public.usuarios;
+create policy usu_select on public.usuarios for select to authenticated using (opm_id = public.current_opm_id());
+drop policy if exists usu_admin on public.usuarios;
+create policy usu_admin on public.usuarios for all to authenticated
+  using (opm_id = public.current_opm_id() and public.is_admin())
+  with check (opm_id = public.current_opm_id() and public.is_admin());
+
+-- Tabelas da OPM: gestor tem acesso total à SUA unidade; PM só leitura das tabelas de apoio
+do $$ declare t text; begin
+  foreach t in array array['postos_graduacoes','setores','tipos_afastamento','modelos_documentos',
+                           'entregas_lotes','documentos_emitidos','controle_numeracao'] loop
+    execute format('drop policy if exists %1$s_gestor on public.%1$s', t);
+    execute format('create policy %1$s_gestor on public.%1$s for all to authenticated
+                    using (opm_id = public.current_opm_id() and public.is_gestor())
+                    with check (opm_id = public.current_opm_id() and public.is_gestor())', t);
+  end loop;
+  foreach t in array array['postos_graduacoes','setores','tipos_afastamento'] loop
+    execute format('drop policy if exists %1$s_leitura on public.%1$s', t);
+    execute format('create policy %1$s_leitura on public.%1$s for select to authenticated
+                    using (opm_id = public.current_opm_id())', t);
+  end loop;
+end $$;
+
+-- Pecúlio, férias, afastamentos e entregas: gestor tudo da OPM; PM apenas os próprios registros
+do $$ declare t text; begin
+  foreach t in array array['policiais','ferias','afastamentos','entregas_itens'] loop
+    execute format('drop policy if exists %1$s_gestor on public.%1$s', t);
+    execute format('create policy %1$s_gestor on public.%1$s for all to authenticated
+                    using (opm_id = public.current_opm_id() and public.is_gestor())
+                    with check (opm_id = public.current_opm_id() and public.is_gestor())', t);
+  end loop;
+end $$;
+drop policy if exists policiais_proprio on public.policiais;
+create policy policiais_proprio on public.policiais for select to authenticated using (id = public.current_policial_id());
+drop policy if exists ferias_proprio on public.ferias;
+create policy ferias_proprio on public.ferias for select to authenticated using (policial_id = public.current_policial_id());
+drop policy if exists afast_proprio on public.afastamentos;
+create policy afast_proprio on public.afastamentos for select to authenticated using (policial_id = public.current_policial_id());
+drop policy if exists itens_proprio on public.entregas_itens;
+create policy itens_proprio on public.entregas_itens for select to authenticated using (policial_id = public.current_policial_id());
+
+revoke all on public.assinaturas_pin from anon, authenticated;
+
+-- Carimbo eletrônico só pode ser gravado pela função _assinar (impede assinatura "na mão")
+create or replace function public.t_protege_carimbo() returns trigger language plpgsql as $$
+begin
+  if coalesce(current_setting('sso.assinando', true), '') <> 'on' and (
+     new.assinado_em is distinct from old.assinado_em or new.hash is distinct from old.hash
+     or new.carimbo is distinct from old.carimbo) then
+    raise exception 'O carimbo eletrônico só pode ser gerado pela assinatura com PIN';
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_itens_carimbo on public.entregas_itens;
+create trigger t_itens_carimbo before update on public.entregas_itens for each row execute function public.t_protege_carimbo();
+
+create or replace function public.t_itens_novos() returns trigger language plpgsql as $$
+begin new.assinado_em := null; new.hash := null; new.carimbo := null; new.canal := null; return new; end $$;
+drop trigger if exists t_itens_ins on public.entregas_itens;
+create trigger t_itens_ins before insert on public.entregas_itens for each row execute function public.t_itens_novos();
+
+-- =====================================================================
+-- STORAGE
+--   fotos          (PRIVADO)  <opm_id>/<policial_id>.jpg  e  pendentes/<opm_id>/<uuid>.jpg (portal)
+--   institucional  (PÚBLICO)  <opm_id>/logo.png, <opm_id>/brasao.png
+-- =====================================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('fotos','fotos', false, 2097152, array['image/jpeg','image/png','image/webp']),
+       ('institucional','institucional', true, 2097152, array['image/jpeg','image/png','image/webp','image/svg+xml'])
+on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists fotos_gestor on storage.objects;
+create policy fotos_gestor on storage.objects for all to authenticated
+  using (bucket_id = 'fotos' and public.is_gestor() and (
+         (storage.foldername(name))[1] = public.current_opm_id()::text or
+         ((storage.foldername(name))[1] = 'pendentes' and (storage.foldername(name))[2] = public.current_opm_id()::text)))
+  with check (bucket_id = 'fotos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+
+drop policy if exists fotos_portal_upload on storage.objects;
+create policy fotos_portal_upload on storage.objects for insert to anon, authenticated
+  with check (bucket_id = 'fotos' and (storage.foldername(name))[1] = 'pendentes'
+              and exists(select 1 from public.opm where id::text = (storage.foldername(name))[2] and portal_ativo));
+
+drop policy if exists inst_leitura on storage.objects;
+create policy inst_leitura on storage.objects for select using (bucket_id = 'institucional');
+drop policy if exists inst_admin on storage.objects;
+create policy inst_admin on storage.objects for all to authenticated
+  using (bucket_id = 'institucional' and public.is_admin() and (storage.foldername(name))[1] = public.current_opm_id()::text)
+  with check (bucket_id = 'institucional' and public.is_admin() and (storage.foldername(name))[1] = public.current_opm_id()::text);

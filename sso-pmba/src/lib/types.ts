@@ -1,0 +1,233 @@
+export type Perfil = "admin" | "gestor" | "pm";
+
+export interface Opm {
+  id: string;
+  sistema_nome: string;
+  sistema_sigla: string;
+  instituicao: string;
+  cpr: string | null;
+  nome_oficial: string;
+  sigla: string | null;
+  endereco: string | null;
+  cidade_uf: string | null;
+  telefone: string | null;
+  email: string | null;
+  logo_url: string | null;
+  brasao_url: string | null;
+  comandante_nome: string | null;
+  comandante_posto: string | null;
+  chefe_p1_nome: string | null;
+  chefe_p1_posto: string | null;
+  cet_percentuais: number[];
+  portal_token: string;
+  portal_ativo: boolean;
+  rodape_texto: string | null;
+}
+
+export interface PostoGrad {
+  id: string;
+  opm_id?: string;
+  sigla: string;
+  descricao: string | null;
+  peso: number;
+  ativo: boolean;
+}
+
+export interface Setor {
+  id: string;
+  opm_id?: string;
+  nome: string;
+  ativo: boolean;
+}
+
+export interface TipoAfastamento {
+  id: string;
+  opm_id?: string;
+  nome: string;
+  status_resultante: string;
+  cor: string;
+  sistema: boolean;
+}
+
+export type CnhCategoria = "A" | "B" | "AB" | "C" | "D" | "E" | "AC" | "AD" | "AE";
+export type SituacaoCadastro = "aprovado" | "aguardando_conferencia";
+
+export interface Policial {
+  id: string;
+  opm_id?: string;
+  foto_url: string | null;
+  posto_id: string | null;
+  nome_completo: string;
+  nome_guerra: string | null;
+  matricula: string;
+  cpf: string;
+  rg: string | null;
+  data_nascimento: string | null;
+  data_admissao: string | null;
+  tipo_sanguineo: string | null;
+  telefone: string | null;
+  email: string | null;
+  cep: string | null;
+  logradouro: string | null;
+  numero: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  uf: string | null;
+  status_funcional: string;
+  setor_id: string | null;
+  cnh_numero: string | null;
+  cnh_categoria: CnhCategoria | null;
+  cnh_validade: string | null;
+  taf_validade: string | null;
+  recebe_cet: boolean;
+  cet_percentual: number | null;
+  cet_portaria: string | null;
+  cet_viatura: string | null;
+  recebe_substituicao: boolean;
+  subst_cargo: string | null;
+  subst_posto_id: string | null;
+  subst_titular_id: string | null;
+  subst_titular_nome: string | null;
+  subst_inicio: string | null;
+  subst_fim: string | null;
+  subst_portaria: string | null;
+  situacao_cadastro: SituacaoCadastro;
+  origem: "rh" | "portal" | "importacao";
+  observacoes: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type FeriasStatus = "Aguardando Análise" | "Programado" | "Em Férias" | "Concluído" | "Indeferido";
+export type Parcelamento = "30" | "15+15" | "10+20" | "20+10" | "10+10+10";
+
+export interface OpcaoFerias {
+  mes: number; // 1..12
+  inicio?: string | null; // data sugerida (opcional)
+}
+
+export interface Ferias {
+  id: string;
+  opm_id?: string;
+  policial_id: string;
+  exercicio: number;
+  parcelamento: Parcelamento;
+  opcoes: OpcaoFerias[];
+  opcao_escolhida: number | null; // 1..3 ou 0 = alternativa
+  data_inicio: string | null;
+  dias: number | null;
+  data_fim?: string | null; // calculada no banco
+  justificativa: string | null;
+  boletim: string | null;
+  status: FeriasStatus;
+  created_at?: string;
+}
+
+export interface Afastamento {
+  id: string;
+  opm_id?: string;
+  policial_id: string;
+  tipo_id: string;
+  data_inicio: string;
+  data_fim: string;
+  data_retorno?: string; // calculada no banco
+  boletim: string | null;
+  observacoes: string | null;
+  created_at?: string;
+}
+
+export interface EntregaLote {
+  id: string;
+  opm_id?: string;
+  titulo: string;
+  item_descricao: string;
+  quantidade: number;
+  data_entrega: string;
+  status: "Aberto" | "Encerrado";
+  created_at?: string;
+}
+
+export interface Carimbo {
+  posto: string | null;
+  nome: string;
+  nome_guerra?: string | null;
+  matricula: string;
+  data_hora: string;
+  hash: string;
+  canal: "presencial" | "link";
+}
+
+export interface EntregaItem {
+  id: string;
+  opm_id?: string;
+  lote_id: string;
+  policial_id: string;
+  assinado_em: string | null;
+  hash: string | null;
+  carimbo: Carimbo | null;
+  canal: "presencial" | "link" | null;
+}
+
+export interface ModeloDocumento {
+  id: string;
+  opm_id?: string;
+  codigo: string;
+  titulo: string;
+  corpo: string;
+}
+
+export interface DocumentoEmitido {
+  id: string;
+  numero_controle: string;
+  tipo: string;
+  titulo: string;
+  formato: "pdf" | "xlsx" | "docx";
+  policial_id: string | null;
+  emitido_em: string;
+}
+
+export interface Sessao {
+  userId: string;
+  email: string;
+  opmId: string | null;
+  perfil: Perfil | null;
+}
+
+export interface Tabelas {
+  postos_graduacoes: PostoGrad;
+  setores: Setor;
+  tipos_afastamento: TipoAfastamento;
+  policiais: Policial;
+  ferias: Ferias;
+  afastamentos: Afastamento;
+  entregas_lotes: EntregaLote;
+  entregas_itens: EntregaItem;
+  modelos_documentos: ModeloDocumento;
+  documentos_emitidos: DocumentoEmitido;
+}
+export type TableName = keyof Tabelas;
+
+export interface PortalInfo {
+  opm: Pick<Opm, "id" | "sistema_sigla" | "sistema_nome" | "nome_oficial" | "sigla" | "cpr" | "logo_url" | "brasao_url" | "instituicao">;
+  postos: Pick<PostoGrad, "id" | "sigla" | "peso">[];
+  setores: Pick<Setor, "id" | "nome">[];
+}
+
+export interface PortalEntrega {
+  id: string;
+  titulo: string;
+  item_descricao: string;
+  quantidade: number;
+  assinado_em: string | null;
+  hash: string | null;
+}
+
+export interface PortalAcesso {
+  policial: Policial;
+  tem_pin: boolean;
+  ferias: Ferias[];
+  entregas: PortalEntrega[];
+}
+
+export type ResultadoAssinatura = Carimbo | { erro: string };

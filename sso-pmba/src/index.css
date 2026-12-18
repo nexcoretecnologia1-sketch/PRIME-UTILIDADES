@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+/* Paleta institucional oficial PMBA */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+
+  --color-storm-dark: #4A463C;   /* Primária: sidebar, cabeçalhos */
+  --color-storm: #5D5953;        /* Secundária: apoio, hover */
+  --color-caqui: #7D7364;        /* Destaque: botões principais, bordas */
+  --color-caqui-claro: #90816A;  /* Badges, subtítulos */
+  --color-fundo: #F7F6F4;        /* Área de trabalho */
+
+  /* Tons derivados para estados e leitura */
+  --color-storm-darker: #3A372F;
+  --color-caqui-50: #F4F1EC;
+  --color-caqui-100: #E9E4DB;
+  --color-caqui-200: #D6CEC0;
+  --color-tinta: #2B2924;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-fundo text-tinta antialiased; font-feature-settings: "cv11", "ss01"; }
+  :focus-visible { outline: 2px solid var(--color-caqui); outline-offset: 2px; }
+  input, select, textarea { font-size: 16px; }
+  @media (min-width: 768px) { input, select, textarea { font-size: 14px; } }
+}
+
+@layer components {
+  .campo {
+    @apply w-full rounded-lg border border-caqui-200 bg-white px-3 py-2 text-tinta shadow-xs
+           placeholder:text-storm/50 focus:border-caqui focus:ring-2 focus:ring-caqui/25 focus:outline-none
+           disabled:bg-caqui-50 disabled:text-storm;
+  }
+  .rotulo { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-storm; }
+  .tabela { @apply w-full text-sm; }
+  .tabela thead th { @apply bg-storm-dark px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-white first:rounded-tl-lg last:rounded-tr-lg; }
+  .tabela tbody td { @apply border-b border-caqui-100 px-3 py-2 align-middle; }
+  .tabela tbody tr:nth-child(even) { @apply bg-fundo/60; }
+  .tabela tbody tr:hover { @apply bg-caqui-50; }
+}
+
+@media print { .no-print { display: none !important; } }
