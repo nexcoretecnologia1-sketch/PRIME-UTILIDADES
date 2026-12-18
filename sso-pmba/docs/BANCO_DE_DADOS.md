@@ -1,4 +1,4 @@
-# SSO — Estrutura do Banco de Dados (Supabase / PostgreSQL)
+# GPE — Estrutura do Banco de Dados (Supabase / PostgreSQL)
 
 Script completo e idempotente: [`supabase/schema.sql`](../supabase/schema.sql).
 

@@ -1,4 +1,4 @@
-# SSO — Sistema de Gestão de Pessoal (P1/RH) • PMBA
+# GPE — Gestão de Pessoal e Efetivo (P1/RH) • PMBA
 
 Aplicação web multiunidade para a Seção de Pessoal de unidades da PMBA: Pecúlio Digital, Mapas de CET e Substituição,
 Plano Anual de Férias com 3 opções, Afastamentos, Protocolo de entregas com Assinatura Eletrônica (PIN), Certidões,

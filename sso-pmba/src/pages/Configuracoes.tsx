@@ -7,6 +7,7 @@ import { Exportar } from "@/components/Exportar";
 import { backend } from "@/lib/backend";
 import { reduzirLogo } from "@/lib/imagem";
 import { fmtDataHora } from "@/lib/format";
+import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 type Aba = "unidade" | "documentos" | "postos" | "setores" | "cet" | "portal" | "tv";
 
@@ -59,8 +60,8 @@ function Unidade() {
     <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
       <Cartao titulo="Identificação" acoes={<Botao icone={<Save className="size-4" />} carregando={salvando} onClick={gravar}>Salvar</Botao>}>
         <div className="grid gap-4 sm:grid-cols-6">
-          {f("sistema_sigla", "Sigla do sistema", "sm:col-span-2", "SSO")}
-          {f("sistema_nome", "Nome do sistema", "sm:col-span-4")}
+          {f("sistema_sigla", "Sigla do sistema", "sm:col-span-2", SISTEMA_SIGLA_PADRAO)}
+          {f("sistema_nome", "Nome do sistema", "sm:col-span-4", SISTEMA_NOME_PADRAO)}
           {f("instituicao", "Instituição", "sm:col-span-3")}
           {f("cpr", "Comando Regional (CPR)", "sm:col-span-3", "Ex.: CPR-Leste")}
           {f("nome_oficial", "Nome oficial da unidade", "sm:col-span-4", "Ex.: 99ª Companhia Independente de Polícia Militar")}

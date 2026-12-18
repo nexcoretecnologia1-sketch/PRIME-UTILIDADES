@@ -1,5 +1,5 @@
 -- =====================================================================
--- SSO — Sistema de Gestão de Pessoal (P1/RH) — Multiunidade PMBA
+-- GPE — Gestão de Pessoal e Efetivo (P1/RH) — Multiunidade PMBA
 -- Banco: Supabase (PostgreSQL 15+). Execute inteiro no SQL Editor.
 -- Idempotente: pode ser executado novamente sem perder dados.
 -- =====================================================================
@@ -12,8 +12,8 @@ create extension if not exists unaccent;
 -- ---------------------------------------------------------------------
 create table if not exists public.opm (
   id                    uuid primary key default gen_random_uuid(),
-  sistema_nome          text not null default 'Sistema de Gestão de Pessoal',
-  sistema_sigla         text not null default 'SSO',
+  sistema_nome          text not null default 'Gestão de Pessoal e Efetivo',
+  sistema_sigla         text not null default 'GPE',
   instituicao           text not null default 'POLÍCIA MILITAR DA BAHIA',
   cpr                   text,                      -- Comando Regional
   nome_oficial          text not null default 'Unidade Policial Militar',
@@ -31,7 +31,7 @@ create table if not exists public.opm (
   cet_percentuais       int[] not null default '{10,15,20,25,30}',
   portal_token          text not null unique default encode(gen_random_bytes(12), 'hex'),
   portal_ativo          boolean not null default true,
-  rodape_texto          text default 'Documento gerado eletronicamente pelo SSO.',
+  rodape_texto          text default 'Documento gerado eletronicamente pelo GPE.',
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now()
 );
@@ -891,3 +891,14 @@ do $$ declare f record; begin
   loop execute format('revoke all on function %s from public, anon', f.sig);
        execute format('grant execute on function %s to authenticated', f.sig); end loop;
 end $$;
+
+-- =====================================================================
+-- NOME DA APLICAÇÃO: GPE — Gestão de Pessoal e Efetivo
+-- Bancos já criados: troca os padrões e atualiza só as unidades que ainda usam o nome antigo sem alteração.
+-- =====================================================================
+alter table public.opm alter column sistema_sigla set default 'GPE';
+alter table public.opm alter column sistema_nome  set default 'Gestão de Pessoal e Efetivo';
+alter table public.opm alter column rodape_texto  set default 'Documento gerado eletronicamente pelo GPE.';
+update public.opm set sistema_sigla = 'GPE' where sistema_sigla = 'SSO';
+update public.opm set sistema_nome = 'Gestão de Pessoal e Efetivo' where sistema_nome = 'Sistema de Gestão de Pessoal';
+update public.opm set rodape_texto = 'Documento gerado eletronicamente pelo GPE.' where rodape_texto = 'Documento gerado eletronicamente pelo SSO.';

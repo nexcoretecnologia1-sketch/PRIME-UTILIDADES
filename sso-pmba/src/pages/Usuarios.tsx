@@ -6,6 +6,7 @@ import type { Convite, Perfil, Usuario } from "@/lib/types";
 import { NOME_PERFIL, PERFIS } from "@/lib/permissoes";
 import { Botao, Cabecalho, Campo, Cartao, Chave, Entrada, Selecao, Selo, Vazio, confirmar } from "@/components/ui";
 import { fmtData } from "@/lib/format";
+import { SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 type PerfilEquipe = Exclude<Perfil, "pm">;
 const COR: Record<PerfilEquipe, string> = {
@@ -45,7 +46,7 @@ export default function Usuarios() {
 
   const link = location.origin;
   const msgConvite = (c: Convite) =>
-    `*${opm?.sistema_sigla ?? "SSO"} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\nVocê foi cadastrado(a) como *${NOME_PERFIL[c.perfil]}* no sistema da P1.\n\n1. Acesse ${link}\n2. Clique em "Criar conta" e use o e-mail *${c.email}*\n3. Confirme o e-mail recebido e entre.\n\nO acesso à unidade é liberado automaticamente.`;
+    `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\nVocê foi cadastrado(a) como *${NOME_PERFIL[c.perfil]}* no sistema da P1.\n\n1. Acesse ${link}\n2. Clique em "Criar conta" e use o e-mail *${c.email}*\n3. Confirme o e-mail recebido e entre.\n\nO acesso à unidade é liberado automaticamente.`;
 
   const admins = usuarios.filter((u) => u.perfil === "admin" && u.ativo).length;
 

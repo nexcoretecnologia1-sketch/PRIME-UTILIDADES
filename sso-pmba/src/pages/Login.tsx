@@ -4,6 +4,7 @@ import { PERFIS } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import { Botao, Campo, Entrada, Toasts } from "@/components/ui";
+import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 export default function Login() {
   const { sessao, recarregarSessao, toasts, toast, modo } = useApp();
@@ -59,7 +60,7 @@ export default function Login() {
         <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-caqui/20" />
         <div className="relative flex items-center gap-3">
           <img src="/escudo.svg" alt="" className="size-12" />
-          <div><p className="text-2xl font-extrabold tracking-wider">SSO</p><p className="text-sm text-caqui-200">Gestão de Pessoal • P1 / RH</p></div>
+          <div><p className="text-2xl font-extrabold tracking-wider">{SISTEMA_SIGLA_PADRAO}</p><p className="text-sm text-caqui-200">{SISTEMA_NOME_PADRAO} • P1 / RH</p></div>
         </div>
         <div className="relative max-w-md space-y-5">
           <h1 className="text-3xl font-bold leading-tight">Pecúlio digital, mapas, férias e protocolo com assinatura eletrônica — em um só lugar.</h1>
@@ -76,7 +77,7 @@ export default function Login() {
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <img src="/escudo.svg" alt="" className="size-11" />
-            <p className="text-2xl font-extrabold text-storm-dark">SSO</p>
+            <div><p className="text-2xl font-extrabold leading-none text-storm-dark">{SISTEMA_SIGLA_PADRAO}</p><p className="text-xs text-storm">{SISTEMA_NOME_PADRAO}</p></div>
           </div>
 
           {modo === "demo" ? (

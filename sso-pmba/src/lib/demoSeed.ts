@@ -3,6 +3,7 @@ import type { Afastamento, Convite, EntregaItem, EntregaLote, Ferias, ModeloDocu
 import { POSTOS_PADRAO } from "./hierarquia";
 import { MODELOS_PADRAO } from "./modelos";
 import { addDias, hojeISO, uid } from "./format";
+import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "./marca";
 
 export interface DemoDB {
   opm: Opm;
@@ -44,8 +45,8 @@ export function criarDemo(): DemoDB {
   const opmId = uid();
   const opm: Opm = {
     id: opmId,
-    sistema_nome: "Sistema de Gestão de Pessoal",
-    sistema_sigla: "SSO",
+    sistema_nome: SISTEMA_NOME_PADRAO,
+    sistema_sigla: SISTEMA_SIGLA_PADRAO,
     instituicao: "POLÍCIA MILITAR DA BAHIA",
     cpr: "Comando de Policiamento Regional (exemplo)",
     nome_oficial: "99ª Companhia Independente de Polícia Militar",
@@ -65,7 +66,7 @@ export function criarDemo(): DemoDB {
     portal_ativo: true,
     tv_token: "demo-tv",
     tv_ativo: true,
-    rodape_texto: "Documento gerado eletronicamente pelo SSO — dados fictícios de demonstração.",
+    rodape_texto: "Documento gerado eletronicamente pelo GPE — dados fictícios de demonstração.",
   };
   const postos: PostoGrad[] = POSTOS_PADRAO.map((p) => ({ ...p, id: uid(), opm_id: opmId }));
   const P = (sigla: string) => postos.find((p) => p.sigla === sigla)!.id;

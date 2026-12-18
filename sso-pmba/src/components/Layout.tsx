@@ -10,6 +10,7 @@ import { cx, Toasts } from "./ui";
 import { backend, reiniciarDemo } from "@/lib/backend";
 import { addDias, diffDias, fmtData, hojeISO } from "@/lib/format";
 import { statusFerias } from "@/lib/status";
+import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; acao?: Acao }[] = [
   { to: "/", rotulo: "Painel", icone: LayoutDashboard },
@@ -77,7 +78,7 @@ export function Layout() {
         ? <img src={opm.logo_url} alt="Logo da unidade" className="size-11 rounded-lg bg-white/10 object-contain p-0.5" />
         : <img src="/escudo.svg" alt="" className="size-11" />}
       <div className="min-w-0">
-        <p className="text-lg font-extrabold leading-none tracking-wide text-white">{opm?.sistema_sigla ?? "SSO"}</p>
+        <p className="text-lg font-extrabold leading-none tracking-wide text-white">{opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO}</p>
         <p className="truncate text-[11px] font-medium text-caqui-200">{opm?.sigla ?? opm?.nome_oficial}</p>
       </div>
     </div>
@@ -129,7 +130,7 @@ export function Layout() {
         <button className="lg:hidden" onClick={() => setMenu(true)} aria-label="Abrir menu"><Menu className="text-storm-dark" /></button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>
-          <p className="truncate text-[11px] text-caqui-claro">{opm?.sistema_nome}{opm?.cpr ? ` • ${opm.cpr}` : ""}</p>
+          <p className="truncate text-[11px] text-caqui-claro">{opm?.sistema_nome || SISTEMA_NOME_PADRAO}{opm?.cpr ? ` • ${opm.cpr}` : ""}</p>
         </div>
         {modo === "demo" && (
           <button onClick={() => { if (confirm("Apagar os dados da demonstração e recomeçar?")) { reiniciarDemo(); location.reload(); } }}
