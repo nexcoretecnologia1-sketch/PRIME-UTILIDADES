@@ -851,10 +851,18 @@ create policy fotos_gestor on storage.objects for all to authenticated
          ((storage.foldername(name))[1] = 'pendentes' and (storage.foldername(name))[2] = public.current_opm_id()::text)))
   with check (bucket_id = 'fotos' and public.is_gestor() and (storage.foldername(name))[1] = public.current_opm_id()::text);
 
+-- o visitante do portal (anon) não enxerga a tabela opm via RLS: a checagem roda como definer
+create or replace function public.portal_upload_permitido(p_opm text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists(select 1 from public.opm where id::text = p_opm and portal_ativo);
+$$;
+revoke all on function public.portal_upload_permitido(text) from public;
+grant execute on function public.portal_upload_permitido(text) to anon, authenticated;
+
 drop policy if exists fotos_portal_upload on storage.objects;
 create policy fotos_portal_upload on storage.objects for insert to anon, authenticated
   with check (bucket_id = 'fotos' and (storage.foldername(name))[1] = 'pendentes'
-              and exists(select 1 from public.opm where id::text = (storage.foldername(name))[2] and portal_ativo));
+              and public.portal_upload_permitido((storage.foldername(name))[2]));
 
 drop policy if exists inst_leitura on storage.objects;
 create policy inst_leitura on storage.objects for select using (bucket_id = 'institucional');
@@ -862,3 +870,24 @@ drop policy if exists inst_admin on storage.objects;
 create policy inst_admin on storage.objects for all to authenticated
   using (bucket_id = 'institucional' and public.is_admin() and (storage.foldername(name))[1] = public.current_opm_id()::text)
   with check (bucket_id = 'institucional' and public.is_admin() and (storage.foldername(name))[1] = public.current_opm_id()::text);
+
+-- =====================================================================
+-- ENDURECIMENTO: search_path fixo e EXECUTE só para quem precisa
+-- =====================================================================
+do $$ declare f record; begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname in ('touch_updated_at','_status_manual','_so_digitos','t_protege_carimbo','t_itens_novos')
+  loop execute format('alter function %s set search_path = public, extensions', f.sig); end loop;
+
+  -- internas (triggers, cron e auxiliares): ninguém chama pela API
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname in ('_portal_policial','atualizar_status_funcional','seed_opm','t_recalcular_status','t_usuarios_guarda')
+  loop execute format('revoke all on function %s from public, anon, authenticated', f.sig); end loop;
+
+  -- só usuários logados
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname in ('aceitar_convite','assinar_recebimento','redefinir_pin','registrar_documento',
+             'criar_opm_inicial','current_opm_id','current_policial_id','is_gestor','is_admin','pode_excluir')
+  loop execute format('revoke all on function %s from public, anon', f.sig);
+       execute format('grant execute on function %s to authenticated', f.sig); end loop;
+end $$;
