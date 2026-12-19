@@ -3,7 +3,7 @@ import { PrimeiroAcesso } from "./components/DefinirSenha";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { useApp } from "./context/AppData";
-import { Layout } from "./components/Layout";
+import { InicioDesenvolvedor, Layout } from "./components/Layout";
 import Login from "./pages/Login";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Peculio = lazy(() => import("./pages/Peculio"));
@@ -43,7 +43,8 @@ export default function App() {
         abrirPortalInstalado(!!sessao, carregando) ? <Navigate to={localStorage.getItem("gpe-portal")!} replace /> :
         carregando ? (
           <div className="grid min-h-dvh place-items-center bg-storm-dark text-caqui-100"><Loader2 className="size-8 animate-spin" /></div>
-        ) : !sessao || !opm || !sessao.ativo ? <Login /> : sessao.trocarSenha ? <PrimeiroAcesso /> : <AreaRestrita />
+        ) : sessao?.ativo && sessao.perfil === "desenvolvedor" && !opm ? (sessao.trocarSenha ? <PrimeiroAcesso /> : <InicioDesenvolvedor />)
+        : !sessao || !opm || !sessao.ativo ? <Login /> : sessao.trocarSenha ? <PrimeiroAcesso /> : <AreaRestrita />
       } />
     </Routes>
     </Suspense>

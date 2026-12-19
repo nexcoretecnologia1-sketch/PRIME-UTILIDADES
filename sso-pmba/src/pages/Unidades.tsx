@@ -17,7 +17,8 @@ export default function Unidades() {
   const { sessao, opm, toast, modo } = useApp();
   const dev = sessao?.perfil === "desenvolvedor";
   const [lista, setLista] = useState<UnidadeArvore[]>([]);
-  const [novo, setNovo] = useState<{ nome: string; sigla: string; tipo: Tipo; superior: string }>({ nome: "", sigla: "", tipo: "unidade", superior: "" });
+  const [novo, setNovo] = useState<{ nome: string; sigla: string; tipo: Tipo; superior: string }>({ nome: "", sigla: "", tipo: dev ? "comando" : "unidade", superior: "" });
+  const [superiorPronto, setSuperiorPronto] = useState(dev);
   const [enviando, setEnviando] = useState(false);
   const [mover, setMover] = useState<{ u: UnidadeArvore; superior: string; tipo: Tipo } | null>(null);
 
@@ -30,8 +31,10 @@ export default function Unidades() {
 
   // superior padrão: a lotação (normalmente o grande comando do Administrador)
   useEffect(() => {
-    if (!novo.superior && lista.length) setNovo((n) => ({ ...n, superior: sessao?.lotacaoId && lista.some((u) => u.id === sessao.lotacaoId) ? sessao.lotacaoId : lista[0].id }));
-  }, [lista, novo.superior, sessao?.lotacaoId]);
+    if (superiorPronto || !lista.length) return;
+    setSuperiorPronto(true);
+    if (!novo.superior) setNovo((n) => ({ ...n, superior: sessao?.lotacaoId && lista.some((u) => u.id === sessao.lotacaoId) ? sessao.lotacaoId : lista[0].id }));
+  }, [lista, novo.superior, sessao?.lotacaoId, superiorPronto]);
 
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +85,7 @@ export default function Unidades() {
                   </div>
                   <Selo cor={COR_TIPO[u.tipo]}>{NOME_TIPO[u.tipo]}</Selo>
                   {u.id !== opm?.id && (
-                    <Botao variante="secundario" className="!py-1.5" icone={<LogIn className="size-4" />} onClick={() => trabalhar(u)}>Trabalhar nesta</Botao>
+                    <Botao data-testid={`trabalhar-${u.id}`} variante="secundario" className="!py-1.5" icone={<LogIn className="size-4" />} onClick={() => trabalhar(u)}>Trabalhar nesta</Botao>
                   )}
                   {dev && (
                     <button className="rounded-lg p-2 text-storm hover:bg-caqui-50" title="Mover para outro grande comando" aria-label={`Mover ${rotuloUnidade(u)}`}
@@ -111,7 +114,7 @@ export default function Unidades() {
               </Selecao>
             </Campo>
             <Campo rotulo="Unidade superior">
-              <Selecao value={novo.superior} onChange={(e) => setNovo({ ...novo, superior: e.target.value })}>
+              <Selecao value={novo.superior} onChange={(e) => setNovo({ ...novo, superior: e.target.value, tipo: e.target.value ? (novo.tipo === "comando" ? "unidade" : novo.tipo) : "comando" })}>
                 {dev && <option value="">Nenhuma (novo grande comando)</option>}
                 {arvore.map((u) => <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}</option>)}
               </Selecao>

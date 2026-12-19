@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { UnidadeArvore } from "@/lib/types";
 import { emArvore, rotuloUnidade } from "@/lib/unidades";
+const Unidades = lazy(() => import("@/pages/Unidades"));
 import { AlterarSenha } from "./DefinirSenha";
 import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
@@ -220,7 +221,7 @@ function SeletorUnidade() {
       location.assign("/");
     } catch (e) { toast((e as Error).message, "erro"); }
   };
-  if (lista.length < 2) return <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>;
+  if (lista.length < 2 && sessao?.perfil !== "desenvolvedor") return <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <select aria-label="Unidade em que você está trabalhando" value={opm?.id ?? ""} onChange={(e) => trocar(e.target.value)}
@@ -230,12 +231,39 @@ function SeletorUnidade() {
           <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}{u.id === sessao?.lotacaoId ? " (lotação)" : ""}</option>
         ))}
       </select>
+      {sessao?.perfil === "desenvolvedor" && (
+        <button onClick={async () => { try { await backend.definirUnidadeAtiva(null); location.assign("/"); } catch (e) { toast((e as Error).message, "erro"); } }}
+          title="Sair desta unidade e voltar ao painel do Desenvolvedor"
+          className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-storm hover:bg-caqui-50 sm:flex">
+          <Undo2 className="size-3.5" /> Painel do Desenvolvedor
+        </button>
+      )}
       {fora && (
         <button onClick={() => trocar(sessao!.lotacaoId!)} title="Voltar a trabalhar na sua unidade de lotação"
           className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50 sm:flex">
           <Undo2 className="size-3.5" /> Voltar à lotação
         </button>
       )}
+    </div>
+  );
+}
+
+/** Desenvolvedor sem unidade escolhida: vê todas as unidades e escolhe onde trabalhar */
+export function InicioDesenvolvedor() {
+  const { sessao, recarregarSessao, toasts } = useApp();
+  return (
+    <div className="min-h-dvh bg-fundo">
+      <header className="flex h-14 items-center gap-3 bg-storm-dark px-4 text-white">
+        <img src="/escudo.svg" alt="" className="size-8" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">{SISTEMA_SIGLA_PADRAO} • Painel do Desenvolvedor</p>
+          <p className="truncate text-[11px] text-caqui-200">{sessao?.email} • escolha uma unidade em “Trabalhar nesta” ou crie um grande comando</p>
+        </div>
+        <button onClick={async () => { await backend.sair(); await recarregarSessao(); }}
+          className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-caqui-100 hover:bg-storm"><LogOut className="size-4" /> Sair</button>
+      </header>
+      <main className="mx-auto max-w-[1400px] p-4 md:p-6"><Unidades /></main>
+      <Toasts itens={toasts} />
     </div>
   );
 }

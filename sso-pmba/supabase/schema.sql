@@ -1908,3 +1908,48 @@ create unique index if not exists usuarios_perfil_unico
 drop policy if exists usu_select on public.usuarios;
 create policy usu_select on public.usuarios for select to authenticated
   using (id = auth.uid() or (opm_id = public.current_opm_id() and (perfil <> 'desenvolvedor' or public.is_dev())));
+
+-- =====================================================================
+-- Desenvolvedor sem lotação: trabalha na unidade que escolher (painel próprio quando nenhuma)
+-- =====================================================================
+alter table public.usuarios alter column opm_id drop not null;
+alter table public.usuarios drop constraint if exists usuarios_lotacao_ck;
+alter table public.usuarios add constraint usuarios_lotacao_ck check (opm_id is not null or perfil = 'desenvolvedor');
+
+create or replace function public.t_usuarios_guarda() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if tg_op = 'UPDATE' and new.opm_id is distinct from old.opm_id and auth.uid() is not null then
+    raise exception 'Não é permitido mover o usuário para outra unidade';
+  end if;
+  if tg_op = 'UPDATE' and new.opm_ativa is distinct from old.opm_ativa
+     and auth.uid() is not null and coalesce(current_setting('gpe.unidade_ativa', true), '') <> 'on' then
+    raise exception 'A unidade de trabalho é trocada pelo seletor de unidade.';
+  end if;
+  if auth.uid() is not null and tg_op in ('INSERT','UPDATE') and new.perfil = 'desenvolvedor'
+     and (tg_op = 'INSERT' or old.perfil <> 'desenvolvedor') then
+    raise exception 'Perfil reservado.';
+  end if;
+  if old.perfil = 'desenvolvedor' and old.ativo
+     and (tg_op = 'DELETE' or new.perfil <> 'desenvolvedor' or not new.ativo)
+     and not exists(select 1 from public.usuarios where perfil = 'desenvolvedor' and ativo and id <> old.id) then
+    raise exception 'O sistema precisa de pelo menos um Desenvolvedor ativo.';
+  end if;
+  return coalesce(new, old);
+end $$;
+
+create or replace function public.definir_unidade_ativa(p_opm uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_lot uuid := public.opm_lotacao();
+begin
+  if not public.is_admin() then raise exception 'Somente o Administrador troca de unidade.'; end if;
+  if p_opm is not null and p_opm is distinct from v_lot and not (p_opm = any(public.opms_visiveis())) then
+    raise exception 'Unidade fora do seu alcance.';
+  end if;
+  if p_opm is null and v_lot is null and not public.is_dev() then raise exception 'Escolha uma unidade.'; end if;
+  perform set_config('gpe.unidade_ativa', 'on', true);
+  update public.usuarios set opm_ativa = case when p_opm is not distinct from v_lot then null else p_opm end where id = auth.uid();
+  return coalesce(p_opm, v_lot);
+end $$;
+revoke all on function public.definir_unidade_ativa(uuid) from public, anon;
+grant execute on function public.definir_unidade_ativa(uuid) to authenticated;
