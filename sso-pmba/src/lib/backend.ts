@@ -49,6 +49,8 @@ export interface Backend {
   criarUnidade(nome: string, sigla: string, tipo: UnidadeArvore["tipo"], superiorId: string | null): Promise<string>;
   /** Somente Desenvolvedor */
   moverUnidade(id: string, superiorId: string | null, tipo: UnidadeArvore["tipo"]): Promise<void>;
+  /** Somente Desenvolvedor e somente unidade vazia */
+  removerUnidade(id: string): Promise<void>;
   convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<void>;
   removerConvite(id: string): Promise<void>;
   /** Cria o usuário já confirmado, com senha provisória (trocada no 1º acesso) */
@@ -265,6 +267,10 @@ class SupabaseBackend implements Backend {
   }
   async moverUnidade(id: string, superiorId: string | null, tipo: UnidadeArvore["tipo"]) {
     const { error } = await this.sb.rpc("mover_unidade", { p_id: id, p_parent: superiorId, p_tipo: tipo });
+    if (error) throw traduzErro(error);
+  }
+  async removerUnidade(id: string) {
+    const { error } = await this.sb.rpc("remover_unidade", { p_id: id });
     if (error) throw traduzErro(error);
   }
   async listarUsuarios() {
@@ -683,6 +689,7 @@ class DemoBackend implements Backend {
   async definirUnidadeAtiva() {}
   async criarUnidade(): Promise<string> { throw new Error("A demonstração tem uma única unidade. Em produção, o Administrador cria as unidades do seu grande comando aqui."); }
   async moverUnidade() { throw new Error("A demonstração tem uma única unidade."); }
+  async removerUnidade() { throw new Error("A demonstração tem uma única unidade."); }
   async listarUsuarios() {
     return structuredClone({ usuarios: this.db.usuarios, convites: this.db.convites });
   }

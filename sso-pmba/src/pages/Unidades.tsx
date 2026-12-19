@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, Building2, LogIn, Network, Plus } from "lucide-react";
+import { ArrowRightLeft, Building2, LogIn, Network, Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import type { UnidadeArvore } from "@/lib/types";
@@ -28,19 +28,23 @@ export default function Unidades() {
   useEffect(() => { carregar(); }, [carregar]);
   const arvore = useMemo(() => emArvore(lista), [lista]);
   const filhos = (id: string) => lista.filter((u) => u.parent_id === id).length;
+  // só o grande comando é superior: CIPM, batalhão, pelotão e base comunitária nunca são
+  const comandos = useMemo(() => arvore.filter((u) => u.tipo === "comando"), [arvore]);
+  const tiposPermitidos: Tipo[] = dev ? ["comando", "unidade", "subunidade"] : ["unidade", "subunidade"];
 
   // superior padrão: a lotação (normalmente o grande comando do Administrador)
   useEffect(() => {
     if (superiorPronto || !lista.length) return;
     setSuperiorPronto(true);
-    if (!novo.superior) setNovo((n) => ({ ...n, superior: sessao?.lotacaoId && lista.some((u) => u.id === sessao.lotacaoId) ? sessao.lotacaoId : lista[0].id }));
+    const gc = lista.find((u) => u.id === sessao?.lotacaoId && u.tipo === "comando") ?? lista.find((u) => u.tipo === "comando");
+    if (!novo.superior && gc) setNovo((n) => ({ ...n, superior: gc.id }));
   }, [lista, novo.superior, sessao?.lotacaoId, superiorPronto]);
 
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();
     setEnviando(true);
     try {
-      await backend.criarUnidade(novo.nome, novo.sigla, novo.tipo, novo.superior || null);
+      await backend.criarUnidade(novo.nome, novo.sigla, novo.tipo, novo.tipo === "comando" ? null : novo.superior || null);
       toast(`Unidade ${novo.sigla || novo.nome} criada. Selecione-a no topo para cadastrar os usuários e completar as configurações.`);
       setNovo({ ...novo, nome: "", sigla: "" });
       await carregar();
@@ -51,20 +55,20 @@ export default function Unidades() {
     try { await backend.definirUnidadeAtiva(u.id === sessao?.lotacaoId ? null : u.id); location.assign("/"); }
     catch (x) { toast((x as Error).message, "erro"); }
   };
+  const remover = async (u: UnidadeArvore) => {
+    const resp = prompt(`Remover a unidade ${rotuloUnidade(u)}? Só é possível se ela estiver vazia (sem subordinadas, usuários, policiais e documentos).\n\nPara confirmar, digite a sigla ou o nome: ${rotuloUnidade(u)}`);
+    if (resp === null) return;
+    if (resp.trim().toUpperCase() !== rotuloUnidade(u).toUpperCase()) { toast("Texto não confere. Nada foi removido.", "erro"); return; }
+    try { await backend.removerUnidade(u.id); toast("Unidade removida."); await carregar(); }
+    catch (x) { toast((x as Error).message, "erro"); }
+  };
   const confirmarMover = async () => {
     if (!mover) return;
     try {
-      await backend.moverUnidade(mover.u.id, mover.superior || null, mover.tipo);
+      await backend.moverUnidade(mover.u.id, mover.tipo === "comando" ? null : mover.superior || null, mover.tipo);
       toast("Vínculo alterado."); setMover(null); await carregar();
     } catch (x) { toast((x as Error).message, "erro"); }
   };
-  // não pode virar filha de si mesma nem de uma descendente
-  const descendentes = (id: string): Set<string> => {
-    const s = new Set<string>([id]);
-    for (let mudou = true; mudou;) { mudou = false; for (const u of lista) if (u.parent_id && s.has(u.parent_id) && !s.has(u.id)) { s.add(u.id); mudou = true; } }
-    return s;
-  };
-
   return (
     <>
       <Cabecalho titulo="Unidades" icone={<Network />}
@@ -93,6 +97,12 @@ export default function Unidades() {
                       <ArrowRightLeft className="size-4" />
                     </button>
                   )}
+                  {dev && u.id !== opm?.id && (
+                    <button className="rounded-lg p-2 text-red-700 hover:bg-red-50" title="Remover unidade (somente se estiver vazia)" aria-label={`Remover ${rotuloUnidade(u)}`}
+                      onClick={() => remover(u)}>
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -109,16 +119,20 @@ export default function Unidades() {
             <Campo rotulo="Nome oficial"><Entrada required value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} placeholder="Ex.: Companhia Independente de Policiamento Rodoviário" /></Campo>
             <Campo rotulo="Sigla"><Entrada value={novo.sigla} onChange={(e) => setNovo({ ...novo, sigla: e.target.value })} placeholder="Ex.: CIPRv/BRUMADO" /></Campo>
             <Campo rotulo="Tipo">
-              <Selecao value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value as Tipo })}>
-                {(Object.keys(NOME_TIPO) as Tipo[]).map((t) => <option key={t} value={t}>{NOME_TIPO[t]}</option>)}
+              <Selecao value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value as Tipo, superior: novo.superior || comandos[0]?.id || "" })}>
+                {tiposPermitidos.map((t) => <option key={t} value={t}>{NOME_TIPO[t]}</option>)}
               </Selecao>
             </Campo>
-            <Campo rotulo="Unidade superior">
-              <Selecao value={novo.superior} onChange={(e) => setNovo({ ...novo, superior: e.target.value, tipo: e.target.value ? (novo.tipo === "comando" ? "unidade" : novo.tipo) : "comando" })}>
-                {dev && <option value="">Nenhuma (novo grande comando)</option>}
-                {arvore.map((u) => <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}</option>)}
-              </Selecao>
-            </Campo>
+            {novo.tipo === "comando" ? (
+              <p className="rounded-lg bg-fundo p-3 text-xs text-storm">Grande comando não tem unidade superior.</p>
+            ) : (
+              <Campo rotulo="Grande comando (superior)">
+                <Selecao required value={novo.superior} onChange={(e) => setNovo({ ...novo, superior: e.target.value })}>
+                  {!comandos.length && <option value="">Nenhum grande comando cadastrado</option>}
+                  {comandos.map((u) => <option key={u.id} value={u.id}>{rotuloUnidade(u)}</option>)}
+                </Selecao>
+              </Campo>
+            )}
             <Botao type="submit" className="w-full" carregando={enviando} icone={<Plus className="size-4" />}>Criar unidade</Botao>
             <p className="text-xs text-caqui-claro">Postos/graduações, setores e tipos de afastamento padrão são criados automaticamente.
               Depois, trabalhe na nova unidade para completar as Configurações e criar o Comandante, o Chefe da Seção e os demais usuários.</p>
@@ -131,17 +145,19 @@ export default function Unidades() {
         rodape={<><Botao variante="secundario" onClick={() => setMover(null)}>Cancelar</Botao><Botao onClick={confirmarMover}>Salvar vínculo</Botao></>}>
         {mover && (
           <div className="space-y-3">
-            <Campo rotulo="Nova unidade superior">
-              <Selecao value={mover.superior} onChange={(e) => setMover({ ...mover, superior: e.target.value })}>
-                <option value="">Nenhuma (grande comando independente)</option>
-                {arvore.filter((u) => !descendentes(mover.u.id).has(u.id)).map((u) => <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}</option>)}
-              </Selecao>
-            </Campo>
             <Campo rotulo="Tipo">
               <Selecao value={mover.tipo} onChange={(e) => setMover({ ...mover, tipo: e.target.value as Tipo })}>
                 {(Object.keys(NOME_TIPO) as Tipo[]).map((t) => <option key={t} value={t}>{NOME_TIPO[t]}</option>)}
               </Selecao>
             </Campo>
+            {mover.tipo !== "comando" && (
+              <Campo rotulo="Grande comando (superior)">
+                <Selecao value={mover.superior} onChange={(e) => setMover({ ...mover, superior: e.target.value })}>
+                  <option value="">Nenhum (unidade independente)</option>
+                  {comandos.filter((u) => u.id !== mover.u.id).map((u) => <option key={u.id} value={u.id}>{rotuloUnidade(u)}</option>)}
+                </Selecao>
+              </Campo>
+            )}
             <p className="text-xs text-storm">Quem estava trabalhando nesta unidade a partir de outro comando volta para a própria lotação.</p>
           </div>
         )}

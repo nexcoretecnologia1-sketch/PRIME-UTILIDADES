@@ -1953,3 +1953,79 @@ begin
 end $$;
 revoke all on function public.definir_unidade_ativa(uuid) from public, anon;
 grant execute on function public.definir_unidade_ativa(uuid) to authenticated;
+
+-- =====================================================================
+-- Árvore: só o grande comando é superior (CIPM, batalhão, pelotão e base nunca são);
+-- grande comando só pelo Desenvolvedor; remoção só pelo Desenvolvedor e só de unidade vazia
+-- =====================================================================
+create or replace function public._validar_vinculo(p_id uuid, p_parent uuid, p_tipo text) returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if p_tipo not in ('comando','unidade','subunidade') then raise exception 'Tipo de unidade inválido.'; end if;
+  if p_tipo = 'comando' and p_parent is not null then raise exception 'Grande comando não tem unidade superior.'; end if;
+  if p_parent is not null and coalesce((select tipo from public.opm where id = p_parent), '') <> 'comando' then
+    raise exception 'A unidade superior precisa ser um grande comando.';
+  end if;
+  if p_id is not null and p_tipo <> 'comando' and exists(select 1 from public.opm where parent_id = p_id) then
+    raise exception 'Esta unidade tem subordinadas: mova-as antes de deixar de ser grande comando.';
+  end if;
+end $$;
+revoke all on function public._validar_vinculo(uuid, uuid, text) from public, anon, authenticated;
+
+create or replace function public.criar_unidade(p_nome text, p_sigla text, p_tipo text, p_parent uuid) returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid;
+begin
+  if not public.is_admin() then raise exception 'Somente o Administrador cria unidades.'; end if;
+  if coalesce(trim(p_nome), '') = '' then raise exception 'Informe o nome oficial da unidade.'; end if;
+  if p_tipo = 'comando' and not public.is_dev() then raise exception 'Somente o Desenvolvedor cria grande comando.'; end if;
+  if p_tipo <> 'comando' and p_parent is null then raise exception 'Escolha o grande comando ao qual a unidade pertence.'; end if;
+  perform public._validar_vinculo(null, p_parent, p_tipo);
+  if p_parent is not null and not (p_parent = any(public.opms_visiveis())) then raise exception 'Grande comando fora do seu alcance.'; end if;
+  insert into public.opm (nome_oficial, sigla, tipo, parent_id) values (upper(trim(p_nome)), nullif(trim(p_sigla), ''), p_tipo, p_parent)
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.mover_unidade(p_id uuid, p_parent uuid, p_tipo text default null) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_tipo text;
+begin
+  if not public.is_dev() then raise exception 'Somente o Desenvolvedor move unidades.'; end if;
+  select coalesce(p_tipo, tipo) into v_tipo from public.opm where id = p_id;
+  if v_tipo is null then raise exception 'Unidade não encontrada.'; end if;
+  perform public._validar_vinculo(p_id, p_parent, v_tipo);
+  perform set_config('gpe.vinculo', 'on', true);
+  update public.opm set parent_id = p_parent, tipo = v_tipo where id = p_id;
+  perform set_config('gpe.unidade_ativa', 'on', true);
+  update public.usuarios u set opm_ativa = null
+   where u.opm_ativa = p_id and u.perfil <> 'desenvolvedor';
+end $$;
+
+create or replace function public.remover_unidade(p_id uuid) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare n int;
+begin
+  if not public.is_dev() then raise exception 'Somente o Desenvolvedor remove unidades.'; end if;
+  if not exists(select 1 from public.opm where id = p_id) then raise exception 'Unidade não encontrada.'; end if;
+  if exists(select 1 from public.opm where parent_id = p_id) then
+    raise exception 'Esta unidade tem subordinadas. Mova ou remova as subordinadas antes.';
+  end if;
+  select count(*) into n from public.usuarios where opm_id = p_id;
+  if n > 0 then raise exception 'Esta unidade tem % usuário(s). Remova os usuários antes.', n; end if;
+  select count(*) into n from public.policiais where opm_id = p_id;
+  if n > 0 then raise exception 'Esta unidade tem % policial(is) cadastrado(s): não pode ser removida.', n; end if;
+  if exists(select 1 from public.documentos_emitidos where opm_id = p_id) then
+    raise exception 'Esta unidade já emitiu documentos: não pode ser removida.';
+  end if;
+  perform set_config('gpe.unidade_ativa', 'on', true);
+  update public.usuarios set opm_ativa = null where opm_ativa = p_id;
+  delete from public.opm where id = p_id;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['criar_unidade(text,text,text,uuid)','mover_unidade(uuid,uuid,text)','remover_unidade(uuid)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
