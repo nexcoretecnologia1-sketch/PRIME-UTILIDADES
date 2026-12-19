@@ -7,7 +7,7 @@ import type { Cabecalho as CabDoc, CelulaForm, SecaoForm } from "@/lib/documento
 import { Abas, AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Selo, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { DocumentosPM } from "@/components/DocumentosPM";
-import { dataExtenso, fmtCPF, fmtData, hojeISO, normalizar, tempoEntre } from "@/lib/format";
+import { dataExtenso, fmtCPF, fmtData, hojeISO, normalizar, tempoEntre, fmtMatricula } from "@/lib/format";
 
 type Aba = "nova" | "registro";
 type SN = "sim" | "nao" | "na" | "";
@@ -193,7 +193,7 @@ function Nova({ inicial, aoSalvar }: { inicial: InscricaoCurso | null; aoSalvar:
     return [
       { titulo: "Curso pretendido", linhas: [[{ rotulo: "Curso", valor: curso, peso: 3 }, { rotulo: "Edital", valor: [edital, item && `item ${item}`].filter(Boolean).join(", "), peso: 1.6 }]] },
       { titulo: "Dados do candidato", linhas: [
-        [{ rotulo: "GH (posto/graduação)", valor: posto?.sigla ?? "", peso: 1.1 }, { rotulo: "Nome", valor: p.nome_completo, peso: 3 }, { rotulo: "Matrícula", valor: p.matricula, peso: 1 }],
+        [{ rotulo: "GH (posto/graduação)", valor: posto?.sigla ?? "", peso: 1.1 }, { rotulo: "Nome", valor: p.nome_completo, peso: 3 }, { rotulo: "Matrícula", valor: fmtMatricula(p.matricula), peso: 1 }],
         [{ rotulo: "CPF", valor: fmtCPF(p.cpf) }, { rotulo: "Quadro", valor: r.quadro, peso: 0.7 }, { rotulo: "OPM", valor: opm ? `${opm.sigla ?? opm.nome_oficial}` : "", peso: 2 }],
         [{ rotulo: "Endereço", valor: endereco, peso: 3 }, { rotulo: "Município/UF", valor: [p.cidade, p.uf].filter(Boolean).join("/"), peso: 1.4 }],
         [{ rotulo: "Plano de saúde", valor: p.plano_saude ?? "", peso: 1.3 }, { rotulo: "Nº do plano", valor: p.plano_saude_numero ?? "", peso: 1.3 },
@@ -246,7 +246,7 @@ function Nova({ inicial, aoSalvar }: { inicial: InscricaoCurso | null; aoSalvar:
   // ---------------- Certidão do Comandante ----------------
   const artigo = p?.sexo === "F" ? "a" : "o";
   const paragrafoPadrao = p
-    ? `Certifico, para fins de efetivação de matrícula no ${curso.trim() || "[CURSO]"}, em conformidade com o que estabelece o Edital nº ${edital.trim() || "[EDITAL]"}${item.trim() ? `, item ${item.trim()}` : ""}, que ${artigo} ${(posto?.descricao ?? posto?.sigla ?? "").trim()} PM ${p.nome_completo}, Matrícula nº ${p.matricula}, pertence ao efetivo desta OPM (${opm?.sigla || opm?.nome_oficial || "Unidade"}) e que:`
+    ? `Certifico, para fins de efetivação de matrícula no ${curso.trim() || "[CURSO]"}, em conformidade com o que estabelece o Edital nº ${edital.trim() || "[EDITAL]"}${item.trim() ? `, item ${item.trim()}` : ""}, que ${artigo} ${(posto?.descricao ?? posto?.sigla ?? "").trim()} PM ${p.nome_completo}, Matrícula nº ${fmtMatricula(p.matricula)}, pertence ao efetivo desta OPM (${opm?.sigla || opm?.nome_oficial || "Unidade"}) e que:`
     : "";
   const paragrafo = r.cert_paragrafo.trim() || paragrafoPadrao;
   const comportamento = (p?.comportamento ?? r.det.q_comportamento ?? "").toUpperCase() || "BOM";
@@ -316,7 +316,7 @@ function Nova({ inicial, aoSalvar }: { inicial: InscricaoCurso | null; aoSalvar:
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" />
               <div className="flex-1">
                 <p className="font-semibold text-storm-dark">{nomePM}</p>
-                <p className="text-xs text-caqui-claro">Mat. {p.matricula} • {st}{p.comportamento ? ` • Comportamento ${p.comportamento}` : ""}</p>
+                <p className="text-xs text-caqui-claro">Mat. {fmtMatricula(p.matricula)} • {st}{p.comportamento ? ` • Comportamento ${p.comportamento}` : ""}</p>
               </div>
               {!inicial && <Botao variante="fantasma" icone={<RotateCcw className="size-4" />} onClick={() => setPid("")}>Trocar</Botao>}
             </div>
@@ -446,7 +446,7 @@ function Registro({ aoAbrir }: { aoAbrir: (i: InscricaoCurso) => void }) {
   const lista = useMemo(() => [...inscricoes_cursos]
     .filter((i) => {
       const p = polMap.get(i.policial_id);
-      return !busca || normalizar(`${p?.nome_completo} ${p?.matricula} ${i.curso} ${i.edital}`).includes(normalizar(busca));
+      return !busca || normalizar(`${p?.nome_completo} ${fmtMatricula(p?.matricula)} ${i.curso} ${i.edital}`).includes(normalizar(busca));
     })
     .sort((a, b) => (b.data + (b.created_at ?? "")).localeCompare(a.data + (a.created_at ?? ""))), [inscricoes_cursos, polMap, busca]);
 

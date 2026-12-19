@@ -4,7 +4,7 @@ import { useApp, type Formato } from "@/context/AppData";
 import type { Afastamento, TipoAfastamento } from "@/lib/types";
 import { AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Modal, Selecao, Selo, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
-import { addDias, diffDias, fmtData, hojeISO } from "@/lib/format";
+import { addDias, diffDias, fmtData, hojeISO, fmtMatricula } from "@/lib/format";
 import { ordenarPor } from "@/lib/hierarquia";
 
 export default function Afastamentos() {
@@ -37,7 +37,7 @@ export default function Afastamentos() {
       ],
       linhas: lista.map((a, i) => {
         const p = polMap.get(a.policial_id)!;
-        return { n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula, tipo: tiposMap.get(a.tipo_id)?.nome ?? "",
+        return { n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula), tipo: tiposMap.get(a.tipo_id)?.nome ?? "",
           ini: fmtData(a.data_inicio), fim: fmtData(a.data_fim), ret: fmtData(addDias(a.data_fim, 1)), dias: String(diffDias(a.data_inicio, a.data_fim) + 1),
           bol: a.boletim ?? "", obs: a.observacoes ?? "" };
       }),
@@ -84,7 +84,7 @@ export default function Afastamentos() {
                   const vig = a.data_inicio <= hoje && a.data_fim >= hoje; const d = diffDias(hoje, r);
                   return (
                     <tr key={a.id} className="cursor-pointer" onClick={() => setEditando(a)}>
-                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {p?.matricula}</span></td>
+                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
                       <td><span className="flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: t?.cor }} />{t?.nome}</span></td>
                       <td className="whitespace-nowrap">{fmtData(a.data_inicio)} a {fmtData(a.data_fim)}<span className="block text-xs text-caqui-claro">{diffDias(a.data_inicio, a.data_fim) + 1} dias</span></td>
                       <td className="whitespace-nowrap font-semibold">{fmtData(r)}</td>
@@ -128,7 +128,7 @@ function FormAfastamento({ inicial, aoFechar }: { inicial: Partial<Afastamento>;
         <Campo rotulo="Policial *" className="sm:col-span-4">
           <Selecao value={a.policial_id ?? ""} onChange={(e) => set("policial_id", e.target.value)}>
             <option value="">Selecione…</option>
-            {efetivo.filter((p) => p.situacao_cadastro === "aprovado").map((p) => <option key={p.id} value={p.id}>{mp.get(p.posto_id ?? "")?.sigla} {p.nome_completo} — {p.matricula}</option>)}
+            {efetivo.filter((p) => p.situacao_cadastro === "aprovado").map((p) => <option key={p.id} value={p.id}>{mp.get(p.posto_id ?? "")?.sigla} {p.nome_completo} — {fmtMatricula(p.matricula)}</option>)}
           </Selecao>
         </Campo>
         <Campo rotulo="Tipo *" className="sm:col-span-2">

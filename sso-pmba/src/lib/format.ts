@@ -60,6 +60,23 @@ export function fmtCPF(s: string | null | undefined): string {
   return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
 }
 
+/** Matrícula PMBA: 9 dígitos, exibida como 30.490.085-7. Outros tamanhos (ex.: funcionário civil) saem como estão. */
+export function fmtMatricula(m: string | null | undefined): string {
+  const d = soDigitos(m);
+  return d.length === 9 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}-${d[8]}` : (m ?? "");
+}
+/** Máscara enquanto digita (até 9 dígitos: 30.490.085-7). */
+export function mascaraMatricula(v: string): string {
+  const d = soDigitos(v);
+  if (d.length > 9) return d;   // funcionário civil com matrícula de outro tamanho
+  return d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/^(\d{2})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
+}
+/** Policial militar: exatamente 9 dígitos. Funcionário civil: de 3 a 15 dígitos. */
+export function matriculaValida(m: string | null | undefined, civil = false): boolean {
+  const n = soDigitos(m).length;
+  return civil ? n >= 3 && n <= 15 : n === 9;
+}
+
 export function mascaraCPF(v: string): string {
   const d = soDigitos(v).slice(0, 11);
   return d

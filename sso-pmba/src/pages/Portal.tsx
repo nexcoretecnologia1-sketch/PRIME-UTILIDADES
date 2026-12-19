@@ -9,7 +9,7 @@ import { PinPad } from "@/components/PinPad";
 import { CATEGORIAS_CNH, TIPOS_SANGUE } from "@/components/PolicialForm";
 import { PARCELAMENTOS } from "./Ferias";
 import { foto3x4, lerArquivo, reduzirDocumento } from "@/lib/imagem";
-import { cpfValido, fmtDataHora, MESES, mascaraCPF, mascaraTelefone, soDigitos } from "@/lib/format";
+import { cpfValido, fmtDataHora, MESES, mascaraCPF, mascaraMatricula, matriculaValida, mascaraTelefone, soDigitos, fmtMatricula } from "@/lib/format";
 
 type Dados = Record<string, string>;
 
@@ -90,7 +90,7 @@ function Acesso({ token, onEntrar }: { token: string; onEntrar: (c: { matricula:
     <form onSubmit={entrar} className="space-y-4 rounded-2xl bg-white p-5 shadow-lg">
       <div><p className="text-lg font-bold text-storm-dark">Acesso do policial</p>
         <p className="text-sm text-storm">Informe sua matrícula e CPF. Se for seu primeiro acesso, você fará o cadastro completo.</p></div>
-      <Campo rotulo="Matrícula"><Entrada required inputMode="numeric" autoComplete="username" value={matricula} onChange={(e) => setMatricula(soDigitos(e.target.value))} /></Campo>
+      <Campo rotulo="Matrícula"><Entrada required inputMode="numeric" autoComplete="username" value={mascaraMatricula(matricula)} placeholder="00.000.000-0" onChange={(e) => setMatricula(soDigitos(e.target.value).slice(0, 15))} /></Campo>
       <Campo rotulo="CPF"><Entrada required inputMode="numeric" value={mascaraCPF(cpf)} onChange={(e) => setCpf(e.target.value)} /></Campo>
       {erro && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
       <Botao type="submit" className="w-full py-3" carregando={carregando}>Continuar</Botao>
@@ -141,6 +141,7 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
     if (!d.nome_completo.trim() || !d.posto_id || !d.data_nascimento) return setErro("Preencha posto/graduação (ou vínculo civil), nome completo e nascimento.");
     if (!civil && !d.data_admissao) return setErro("Informe a data de admissão.");
     if (!d.sexo) return setErro("Informe o sexo (usado no Mapa de Efetivo).");
+    if (!matriculaValida(cred.matricula, civil)) return setErro("A matrícula do policial tem 9 dígitos (ex.: 30.490.085-7). Saia e entre de novo com a matrícula correta.");
     if (d.cnh_numero && (!d.cnh_categoria || !d.cnh_validade)) return setErro("Informe a categoria e a validade da CNH.");
     if (!acesso?.tem_pin && !pin.novo) return setErro("Crie sua Assinatura Eletrônica (PIN).");
     if (pin.novo && !/^\d{4,6}$/.test(pin.novo)) return setErro("O PIN deve ter de 4 a 6 números.");
@@ -180,7 +181,7 @@ function Formulario({ token, info, cred, acesso, onEnviado }: { token: string; i
     <div className="space-y-4">
       <div className="rounded-2xl bg-white p-4 shadow-lg">
         <p className="text-sm text-storm">{p ? "Bem-vindo(a) de volta," : "Primeiro cadastro"}</p>
-        <p className="text-lg font-bold text-storm-dark">{p ? `${info.postos.find((x) => x.id === p.posto_id)?.sigla ?? ""} ${p.nome_guerra ?? p.nome_completo}` : `Matrícula ${cred.matricula}`}</p>
+        <p className="text-lg font-bold text-storm-dark">{p ? `${info.postos.find((x) => x.id === p.posto_id)?.sigla ?? ""} ${p.nome_guerra ?? p.nome_completo}` : `Matrícula ${fmtMatricula(cred.matricula)}`}</p>
         {p?.situacao_cadastro === "aguardando_conferencia" && <p className="mt-1 text-xs font-semibold text-amber-700">Seu último envio está aguardando conferência da P1.</p>}
       </div>
 

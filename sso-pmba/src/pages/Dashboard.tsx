@@ -8,7 +8,7 @@ import {
 import { useApp } from "@/context/AppData";
 import { useAlertas } from "@/components/Layout";
 import { Cartao, Selo, cx, Selecao } from "@/components/ui";
-import { addDias, diffDias, fmtData, hojeISO, MESES, MESES_CURTOS, parseISO } from "@/lib/format";
+import { addDias, diffDias, fmtData, hojeISO, MESES, MESES_CURTOS, parseISO, fmtMatricula } from "@/lib/format";
 import { ehCivil, grupoStatus, pendenciasCadastro, statusFerias, feriasFim } from "@/lib/status";
 import { useCoresGrafico } from "@/lib/tema";
 
@@ -386,7 +386,7 @@ export default function Dashboard() {
                 <li key={p.id} className={cx("flex items-center gap-3 py-2", hojeAniv && "rounded-lg bg-caqui-50 px-2")}>
                   <span className={cx("grid size-9 shrink-0 place-items-center rounded-lg text-sm font-bold", hojeAniv ? "bg-caqui text-white" : "bg-caqui-100 text-storm-dark")}>{String(d.getDate()).padStart(2, "0")}</span>
                   <span className="min-w-0 text-sm"><span className="block truncate font-semibold text-storm-dark">{nome(p)}</span>
-                    <span className="text-xs text-caqui-claro">Mat. {p.matricula}</span></span>
+                    <span className="text-xs text-caqui-claro">Mat. {fmtMatricula(p.matricula)}</span></span>
                   {hojeAniv && <Cake className="pulsar ml-auto size-4 text-caqui" />}
                 </li>
               );

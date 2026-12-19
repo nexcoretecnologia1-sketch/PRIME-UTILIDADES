@@ -5,7 +5,7 @@ import { useApp, type Formato } from "@/context/AppData";
 import { Botao, Cabecalho, Cartao, Selecao, Selo, Vazio } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { ExportPeculio } from "@/components/ExportPeculio";
-import { fmtData, fmtDataHora, MESES, parseISO } from "@/lib/format";
+import { fmtData, fmtDataHora, MESES, parseISO, fmtMatricula } from "@/lib/format";
 
 export default function Relatorios() {
   const { efetivo, mp, emitir, documentos_emitidos, polMap } = useApp();
@@ -27,7 +27,7 @@ export default function Relatorios() {
         { key: "data", label: "Data de nascimento", largura: 1.4 }, { key: "idade", label: "Completa (anos)", largura: 1, centro: true },
       ],
       linhas: aniversariantes.map(({ p, dia }) => ({ dia: String(dia).padStart(2, "0"), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo,
-        mat: p.matricula, data: fmtData(p.data_nascimento), idade: String(new Date().getFullYear() - parseISO(p.data_nascimento)!.getFullYear()) })),
+        mat: fmtMatricula(p.matricula), data: fmtData(p.data_nascimento), idade: String(new Date().getFullYear() - parseISO(p.data_nascimento)!.getFullYear()) })),
     },
   });
 
@@ -58,7 +58,7 @@ export default function Relatorios() {
               <thead><tr><th className="text-center">Dia</th><th>Posto/Grad.</th><th>Nome</th><th>Matrícula</th><th>Nascimento</th></tr></thead>
               <tbody>{aniversariantes.map(({ p, dia }) => (
                 <tr key={p.id}><td className="text-center font-bold text-storm-dark">{String(dia).padStart(2, "0")}</td><td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td>
-                  <td>{p.nome_completo}</td><td>{p.matricula}</td><td>{fmtData(p.data_nascimento)}</td></tr>))}</tbody>
+                  <td>{p.nome_completo}</td><td>{fmtMatricula(p.matricula)}</td><td>{fmtData(p.data_nascimento)}</td></tr>))}</tbody>
             </table></div>
           )}
         </Cartao>

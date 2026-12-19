@@ -6,7 +6,7 @@ import type { Policial } from "@/lib/types";
 import { Botao, Cabecalho, Cartao, Entrada, Foto, Selecao, Selo, Vazio, cx } from "@/components/ui";
 import { PolicialForm } from "@/components/PolicialForm";
 import { ExportPeculio } from "@/components/ExportPeculio";
-import { diffDias, fmtData, hojeISO, normalizar, soDigitos } from "@/lib/format";
+import { diffDias, fmtData, hojeISO, normalizar, soDigitos, fmtMatricula } from "@/lib/format";
 import { ehCivil, grupoStatus, pendenciasCadastro } from "@/lib/status";
 
 export default function Peculio() {
@@ -25,7 +25,7 @@ export default function Peculio() {
   const lista = useMemo(() => {
     const q = normalizar(busca);
     return efetivo.filter((p) => {
-      if (q && !normalizar(`${p.nome_completo} ${p.nome_guerra ?? ""} ${p.matricula}`).includes(q) && !soDigitos(p.cpf).includes(soDigitos(busca) || "x")) return false;
+      if (q && !normalizar(`${p.nome_completo} ${p.nome_guerra ?? ""} ${fmtMatricula(p.matricula)}`).includes(q) && !soDigitos(p.cpf).includes(soDigitos(busca) || "x") && !soDigitos(p.matricula).includes(soDigitos(busca) || "x")) return false;
       if (f.posto && p.posto_id !== f.posto) return false;
       if (f.setor && p.setor_id !== f.setor) return false;
       if (f.situacao === "pendente" && p.situacao_cadastro !== "aguardando_conferencia") return false;
@@ -133,7 +133,7 @@ export default function Peculio() {
                           <p className="mt-0.5 text-[11px] font-semibold text-amber-700">Pendente: {pendenciasCadastro(p, mp).join(", ")}</p>
                         )}
                       </td>
-                      <td className="tabular-nums">{p.matricula}</td>
+                      <td className="tabular-nums">{fmtMatricula(p.matricula)}</td>
                       <td className="hidden lg:table-cell">{setoresMap.get(p.setor_id ?? "")?.nome ?? "—"}</td>
                       <td>{p.situacao_cadastro === "aguardando_conferencia" ? <Selo>Aguardando Conferência RH</Selo> : <Selo>{st}</Selo>}</td>
                       <td className="hidden md:table-cell">

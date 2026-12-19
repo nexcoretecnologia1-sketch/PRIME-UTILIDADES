@@ -5,7 +5,7 @@ import type { ModeloDocumento } from "@/lib/types";
 import { Abas, AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Selecao, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { aplicarVariaveis, ehModeloElogio, MODELOS_PADRAO, valoresVariaveis, VARIAVEIS } from "@/lib/modelos";
-import { normalizar, tempoEntre } from "@/lib/format";
+import { normalizar, tempoEntre, fmtMatricula } from "@/lib/format";
 
 type Aba = "emitir" | "modelos";
 
@@ -32,7 +32,7 @@ function Emitir() {
   const [mid, setMid] = useState(modelos[0]?.id ?? "");
   const pol = efetivo.find((p) => p.id === pid);
   const modelo = modelos_documentos.find((m) => m.id === mid);
-  const opcoes = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${p.matricula}`).includes(normalizar(busca))));
+  const opcoes = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${fmtMatricula(p.matricula)}`).includes(normalizar(busca))));
 
   const texto = useMemo(() => {
     if (!pol || !modelo || !opm) return "";

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Columns3, ImageIcon, MonitorPlay } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Policial } from "@/lib/types";
-import { fmtCPF, fmtData, tempoServicoCurto } from "@/lib/format";
+import { fmtCPF, fmtData, tempoServicoCurto, fmtMatricula } from "@/lib/format";
 import { baixar, fotoParaPainel, imagemParaDoc } from "@/lib/imagem";
 import { ehCivil } from "@/lib/status";
 import { Botao, Modal, cx } from "./ui";
@@ -16,7 +16,7 @@ export const COLUNAS_PECULIO: ColPec[] = [
   { key: "posto", label: "Posto/Grad.", largura: 1.3, grupo: "Funcional", valor: (p, c) => c.mp.get(p.posto_id ?? "")?.sigla ?? "" },
   { key: "nome", label: "Nome completo", largura: 3, grupo: "Funcional", valor: (p) => p.nome_completo },
   { key: "guerra", label: "Nome de guerra", largura: 1.4, grupo: "Funcional", valor: (p) => p.nome_guerra ?? "" },
-  { key: "matricula", label: "Matrícula", largura: 1.1, grupo: "Funcional", valor: (p) => p.matricula },
+  { key: "matricula", label: "Matrícula", largura: 1.1, grupo: "Funcional", valor: (p) => fmtMatricula(p.matricula) },
   { key: "admissao", label: "Admissão", largura: 1, grupo: "Funcional", valor: (p) => fmtData(p.data_admissao) },
   { key: "tempo", label: "Tempo serv.", largura: 1, grupo: "Funcional", valor: (p) => tempoServicoCurto(p.data_admissao) },
   { key: "setor", label: "Setor", largura: 1.3, grupo: "Funcional", valor: (p, c) => c.setoresMap.get(p.setor_id ?? "")?.nome ?? "" },
@@ -72,7 +72,7 @@ export function ExportPeculio({ lista, aberto, aoFechar, subtitulo }: { lista: P
         const nasc = p.data_nascimento ? `${p.data_nascimento.slice(8, 10)}/${p.data_nascimento.slice(5, 7)}` : "";
         return {
           grad: civil ? "" : app.mp.get(p.posto_id ?? "")?.sigla ?? "",
-          nome: p.nome_completo, guerra: p.nome_guerra ?? "", mat: p.matricula, civil,
+          nome: p.nome_completo, guerra: p.nome_guerra ?? "", mat: fmtMatricula(p.matricula), civil,
           cargo: civil ? p.cargo_funcao ?? "" : "", nasc, setor: app.setoresMap.get(p.setor_id ?? "")?.nome ?? "",
           foto: await fotoParaPainel(app.fotoUrl(p)),
         };
@@ -80,7 +80,7 @@ export function ExportPeculio({ lista, aberto, aoFechar, subtitulo }: { lista: P
       // PM Padrão eleitos (mês e ano, oficial e praça) para o painel
       const padrao = app.eleicoes.filter((e) => e.status === "encerrada" && e.vencedor_id).map((e) => {
         const p = app.polMap.get(e.vencedor_id!);
-        return { periodo: e.periodo, mes: e.mes, ano: e.ano, categoria: e.categoria, mat: e.vencedor_matricula ?? "",
+        return { periodo: e.periodo, mes: e.mes, ano: e.ano, categoria: e.categoria, mat: fmtMatricula(e.vencedor_matricula),
           grad: e.vencedor_posto ?? "", nome: e.vencedor_nome ?? "", guerra: p?.nome_guerra ?? "",
           texto: e.modo === "votacao" ? `Eleito pelo efetivo com ${e.votos_vencedor ?? 0} voto(s)` : e.justificativa ?? "Designado pelo Comando" };
       });

@@ -5,7 +5,7 @@ import { useApp, type Formato } from "@/context/AppData";
 import type { Ferias as TFerias, OpcaoFerias, Parcelamento } from "@/lib/types";
 import { AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Modal, Selecao, Selo, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
-import { fmtData, MESES, MESES_CURTOS, parseISO } from "@/lib/format";
+import { fmtData, MESES, MESES_CURTOS, parseISO, fmtMatricula } from "@/lib/format";
 import { feriasFim, statusFerias } from "@/lib/status";
 import { ordenarPor } from "@/lib/hierarquia";
 
@@ -74,7 +74,7 @@ export default function Ferias() {
         ],
         linhas: prog.map((f, i) => {
           const p = polMap.get(f.policial_id)!;
-          return { n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula,
+          return { n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula),
             mes: MESES[parseISO(f.data_inicio)!.getMonth()], per: `${fmtData(f.data_inicio)} a ${fmtData(feriasFim(f))}`, dias: String(f.dias ?? ""),
             parc: f.parcelamento, op: f.opcao_escolhida ? `${f.opcao_escolhida}ª` : "Altern.", bol: f.boletim ?? "", st: statusFerias(f) };
         }),
@@ -136,7 +136,7 @@ export default function Ferias() {
                   return (
                     <tr key={f.id}>
                       <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_guerra ?? p?.nome_completo}
-                        <span className="block text-xs text-caqui-claro">Mat. {p?.matricula}</span></td>
+                        <span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
                       <td className="whitespace-nowrap">{f.parcelamento}</td>
                       {[0, 1, 2].map((i) => {
                         const o = f.opcoes[i];
@@ -258,7 +258,7 @@ function NovaFerias({ exercicio, aoFechar }: { exercicio: number; aoFechar: () =
         <Campo rotulo="Policial" className="sm:col-span-2">
           <Selecao value={pid} onChange={(e) => setPid(e.target.value)}>
             <option value="">Selecione…</option>
-            {disponiveis.map((p) => <option key={p.id} value={p.id}>{mp.get(p.posto_id ?? "")?.sigla} {p.nome_completo} — {p.matricula}</option>)}
+            {disponiveis.map((p) => <option key={p.id} value={p.id}>{mp.get(p.posto_id ?? "")?.sigla} {p.nome_completo} — {fmtMatricula(p.matricula)}</option>)}
           </Selecao>
         </Campo>
         <Campo rotulo="Parcelamento" className="sm:col-span-2">

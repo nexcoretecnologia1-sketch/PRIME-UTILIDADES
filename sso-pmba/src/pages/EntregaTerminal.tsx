@@ -7,7 +7,7 @@ import { TelaCheia } from "@/components/Layout";
 import { PinPad } from "@/components/PinPad";
 import { Entrada, Foto } from "@/components/ui";
 import { backend } from "@/lib/backend";
-import { fmtDataHora, normalizar } from "@/lib/format";
+import { fmtDataHora, normalizar, fmtMatricula } from "@/lib/format";
 import { ordenarPor } from "@/lib/hierarquia";
 
 /** Terminal de assinatura presencial (computador / tablet / celular do setor). */
@@ -23,7 +23,7 @@ export default function EntregaTerminal() {
   const [carimbo, setCarimbo] = useState<Carimbo | null>(null);
 
   const pendentes = useMemo(() => ordenarPor(entregas_itens.filter((i) => i.lote_id === id && !i.assinado_em), (i) => polMap.get(i.policial_id), postos_graduacoes)
-    .filter((i) => { const p = polMap.get(i.policial_id); return !busca || normalizar(`${p?.nome_completo} ${p?.nome_guerra} ${p?.matricula}`).includes(normalizar(busca)); }),
+    .filter((i) => { const p = polMap.get(i.policial_id); return !busca || normalizar(`${p?.nome_completo} ${p?.nome_guerra} ${fmtMatricula(p?.matricula)}`).includes(normalizar(busca)); }),
   [entregas_itens, id, polMap, postos_graduacoes, busca]);
   const total = entregas_itens.filter((i) => i.lote_id === id).length;
 
@@ -63,7 +63,7 @@ export default function EntregaTerminal() {
             <div className="mx-auto mt-4 max-w-md rounded-xl border border-dashed border-storm-dark bg-fundo p-4 text-left text-sm">
               <p className="text-[11px] font-bold uppercase tracking-widest text-caqui">Carimbo eletrônico</p>
               <p className="mt-1 font-bold text-storm-dark">{carimbo.posto} {carimbo.nome}</p>
-              <p>Matrícula: {carimbo.matricula}</p>
+              <p>Matrícula: {fmtMatricula(carimbo.matricula)}</p>
               <p>Data/hora: {fmtDataHora(carimbo.data_hora)}</p>
               <p className="mt-1 break-all font-mono text-[11px] text-storm">Hash: {carimbo.hash}</p>
             </div>
@@ -75,7 +75,7 @@ export default function EntregaTerminal() {
               <Foto url={fotoUrl(pol)} nome={pol.nome_completo} tamanho="size-16" />
               <div className="min-w-0 flex-1">
                 <p className="text-lg font-bold text-storm-dark">{mp.get(pol.posto_id ?? "")?.sigla} {pol.nome_guerra ?? pol.nome_completo}</p>
-                <p className="text-sm text-storm">{pol.nome_completo}</p><p className="text-xs text-caqui-claro">Matrícula {pol.matricula}</p>
+                <p className="text-sm text-storm">{pol.nome_completo}</p><p className="text-xs text-caqui-claro">Matrícula {fmtMatricula(pol.matricula)}</p>
               </div>
               <button onClick={() => { setItem(null); setErro(null); }} className="rounded-lg p-2 text-storm hover:bg-fundo" aria-label="Cancelar"><X /></button>
             </div>
@@ -98,7 +98,7 @@ export default function EntregaTerminal() {
                 <li key={i.id}><button onClick={() => { setItem(i); setErro(null); }} className="flex w-full items-center gap-3 rounded-xl border border-caqui-100 bg-white p-3 text-left shadow-sm hover:border-caqui">
                   <Foto url={fotoUrl(p)} nome={p.nome_completo} tamanho="size-10" />
                   <span className="min-w-0"><span className="block truncate font-bold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla} {p.nome_guerra ?? p.nome_completo}</span>
-                    <span className="text-xs text-caqui-claro">Mat. {p.matricula}</span></span>
+                    <span className="text-xs text-caqui-claro">Mat. {fmtMatricula(p.matricula)}</span></span>
                 </button></li>); })}
             </ul>
             {pendentes.length === 0 && <p className="py-12 text-center text-caqui-claro">{busca ? "Nenhum nome encontrado entre os pendentes." : "Todos os contemplados já assinaram."}</p>}

@@ -5,7 +5,7 @@ import { Abas, Cabecalho, Cartao, Entrada, Selo, Vazio } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { PolicialForm } from "@/components/PolicialForm";
 import type { Policial } from "@/lib/types";
-import { fmtData, limitesMes, MESES, sobrepoe } from "@/lib/format";
+import { fmtData, limitesMes, MESES, sobrepoe, fmtMatricula } from "@/lib/format";
 import { ocorrenciasNoPeriodo } from "@/lib/status";
 
 type Aba = "cet" | "subst";
@@ -51,7 +51,7 @@ export default function Mapas() {
         { key: "port", label: "Portaria / BIO", largura: 1.8 }, { key: "sit", label: "Situação no mês", largura: 2.2 },
       ],
       linhas: cet.map(({ p, ocorr, cnhVencida }, i) => ({
-        n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula,
+        n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula),
         cnh: `${p.cnh_numero ?? "—"} / ${p.cnh_categoria ?? "—"}`, val: fmtData(p.cnh_validade),
         vtr: [p.cet_viatura, setoresMap.get(p.setor_id ?? "")?.nome].filter(Boolean).join(" • "),
         pct: p.cet_percentual ? `${p.cet_percentual}%` : "—", port: p.cet_portaria ?? "",
@@ -74,7 +74,7 @@ export default function Mapas() {
         { key: "fund", label: "Fundamentação", largura: 1.8 },
       ],
       linhas: subst.filter((s) => s.vigente).map(({ p, titular }, i) => ({
-        n: String(i + 1), subst: nomePM(p), mat: p.matricula, cargo: p.subst_cargo ?? "",
+        n: String(i + 1), subst: nomePM(p), mat: fmtMatricula(p.matricula), cargo: p.subst_cargo ?? "",
         eq: mp.get(p.subst_posto_id ?? "")?.sigla ?? "", tit: titular ? nomePM(titular) : p.subst_titular_nome ?? "",
         ini: fmtData(p.subst_inicio), fim: p.subst_fim ? fmtData(p.subst_fim) : "Em aberto", fund: p.subst_portaria ?? "",
       })),
@@ -108,7 +108,7 @@ export default function Mapas() {
                       <td className="text-center text-caqui-claro">{i + 1}</td>
                       <td className="whitespace-nowrap font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla}</td>
                       <td>{p.nome_completo}</td>
-                      <td className="tabular-nums">{p.matricula}</td>
+                      <td className="tabular-nums">{fmtMatricula(p.matricula)}</td>
                       <td className="whitespace-nowrap">{p.cnh_numero ?? "—"} / <strong>{p.cnh_categoria ?? "—"}</strong>
                         <span className="block text-xs text-caqui-claro">val. {fmtData(p.cnh_validade)}</span></td>
                       <td>{p.cet_viatura ?? "—"}<span className="block text-xs text-caqui-claro">{setoresMap.get(p.setor_id ?? "")?.nome}</span></td>
@@ -138,7 +138,7 @@ export default function Mapas() {
                 <tbody>
                   {subst.map(({ p, vigente, titular }) => (
                     <tr key={p.id} className="cursor-pointer" onClick={() => setEditando(p)}>
-                      <td><span className="font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla}</span> {p.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {p.matricula}</span></td>
+                      <td><span className="font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla}</span> {p.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p.matricula)}</span></td>
                       <td>{p.subst_cargo}</td>
                       <td className="whitespace-nowrap">{mp.get(p.subst_posto_id ?? "")?.sigla ?? "—"}</td>
                       <td>{titular ? nomePM(titular) : p.subst_titular_nome ?? "—"}</td>

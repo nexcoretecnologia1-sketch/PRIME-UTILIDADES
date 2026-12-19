@@ -6,7 +6,7 @@ import { COMPORTAMENTOS, CONDICOES, ESCALAS, type Policial } from "@/lib/types";
 import { Botao, Cabecalho, Cartao, Selecao, Selo, Vazio, cx } from "@/components/ui";
 import { backend } from "@/lib/backend";
 import { encontrarPosto, ordenarEfetivo } from "@/lib/hierarquia";
-import { cpfValido, fmtCPF, normalizar, soDigitos, toISO } from "@/lib/format";
+import { cpfValido, fmtCPF, fmtMatricula, matriculaValida, normalizar, soDigitos, toISO } from "@/lib/format";
 import { baixar } from "@/lib/imagem";
 
 type Campo = keyof Policial | "posto" | "setor" | "ignorar";
@@ -79,7 +79,7 @@ export default function Importacao() {
     setArquivo(f.name); setLinhas(dados); setColunas(cols); setMapa(auto);
   };
 
-  const porMatricula = useMemo(() => new Map(efetivo.map((p) => [p.matricula, p])), [efetivo]);
+  const porMatricula = useMemo(() => new Map(efetivo.map((p) => [soDigitos(p.matricula), p])), [efetivo]);
   const convertidos = useMemo(() => linhas.map((l, idx) => {
     const p: Partial<Policial> & { _erros: string[]; _avisos: string[]; _postoTexto?: string; _linha?: number } = { _erros: [], _avisos: [] };
     for (const [col, campo] of Object.entries(mapa)) {
@@ -95,7 +95,7 @@ export default function Importacao() {
       }
       else if (campo.startsWith("data_") || campo === "cnh_validade") (p as Record<string, unknown>)[campo] = dataPlanilha(v);
       else if (campo === "cpf") p.cpf = soDigitos(txt).padStart(11, "0");
-      else if (campo === "matricula") p.matricula = typeof v === "number" ? String(Math.trunc(v)) : txt;
+      else if (campo === "matricula") p.matricula = typeof v === "number" ? String(Math.trunc(v)) : soDigitos(txt);
       else if (campo === "nome_completo" || campo === "nome_guerra") (p as Record<string, unknown>)[campo] = txt.toUpperCase();
       else if (campo === "cnh_categoria") p.cnh_categoria = txt.toUpperCase() as Policial["cnh_categoria"];
       else if (campo === "sexo") { const x = normalizar(txt)[0]; if (x === "M" || x === "F") p.sexo = x; }
@@ -113,6 +113,7 @@ export default function Importacao() {
     if (!p.cpf && existente) p.cpf = existente.cpf;   // planilhas sem CPF (ex.: Mapa de Efetivo) atualizam o cadastro existente
     if (!p.nome_completo) p._erros.push("sem nome");
     if (!p.matricula) p._erros.push("sem matrícula");
+    else if (!matriculaValida(p.matricula, !!postos_graduacoes.find((g) => g.id === p.posto_id)?.civil)) p._erros.push(`matrícula “${fmtMatricula(p.matricula)}” não tem 9 dígitos`);
     if (!p.cpf) p._erros.push("sem CPF (obrigatório para matrícula nova)");
     else if (!cpfValido(p.cpf)) p._erros.push("CPF inválido");
     if (!p.posto_id) p._erros.push(`posto não reconhecido${p._postoTexto ? ` (“${p._postoTexto}”)` : ""}`);
@@ -122,7 +123,7 @@ export default function Importacao() {
 
   const validos = convertidos.filter((p) => !p._erros.length) as (Policial & { _erros: string[]; _avisos: string[] })[];
   const ordenados = useMemo(() => ordenarEfetivo(validos, postos_graduacoes), [validos, postos_graduacoes]);
-  const existentes = new Set(efetivo.map((p) => p.matricula));
+  const existentes = new Set(efetivo.map((p) => soDigitos(p.matricula)));
   const avisos = [...new Set(convertidos.flatMap((p) => p._avisos))];
 
   const importar = async () => {
@@ -200,7 +201,7 @@ export default function Importacao() {
                   <thead className="sticky top-0"><tr><th className="text-center">Nº</th><th>Posto</th><th>Nome</th><th>Matrícula</th><th>CPF</th><th>Admissão</th><th>Ação</th></tr></thead>
                   <tbody>{ordenados.map((p, i) => (
                     <tr key={i}><td className="text-center text-caqui-claro">{i + 1}</td><td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td><td>{p.nome_completo}</td>
-                      <td>{p.matricula}</td><td>{fmtCPF(p.cpf)}</td><td>{p.data_admissao ? p.data_admissao.split("-").reverse().join("/") : "—"}</td>
+                      <td>{fmtMatricula(p.matricula)}</td><td>{fmtCPF(p.cpf)}</td><td>{p.data_admissao ? p.data_admissao.split("-").reverse().join("/") : "—"}</td>
                       <td>{existentes.has(p.matricula) ? <Selo cor="bg-sky-50 text-sky-800 ring-sky-200">atualizar</Selo> : <Selo cor="bg-emerald-50 text-emerald-800 ring-emerald-200">novo</Selo>}</td></tr>
                   ))}</tbody>
                 </table>

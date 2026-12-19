@@ -6,11 +6,11 @@ import type { EntregaLote } from "@/lib/types";
 import { Botao, Cabecalho, Campo, Cartao, Entrada, Modal, Selecao, Selo, Vazio, confirmar, cx, AreaTexto } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { backend } from "@/lib/backend";
-import { fmtData, fmtDataHora, hojeISO, normalizar } from "@/lib/format";
+import { fmtData, fmtDataHora, hojeISO, normalizar, fmtMatricula } from "@/lib/format";
 import { ordenarPor } from "@/lib/hierarquia";
 
 export function textoCarimbo(c: { posto: string | null; nome: string; matricula: string; data_hora: string; hash: string; canal?: string }) {
-  return `ASSINADO ELETRONICAMENTE por ${c.posto ?? ""} ${c.nome}, Mat. ${c.matricula}, em ${fmtDataHora(c.data_hora)}` +
+  return `ASSINADO ELETRONICAMENTE por ${c.posto ?? ""} ${c.nome}, Mat. ${fmtMatricula(c.matricula)}, em ${fmtDataHora(c.data_hora)}` +
     `${c.canal === "link" ? " (via link individual)" : " (presencial)"} • Hash: ${c.hash.slice(0, 32)}…`;
 }
 
@@ -62,7 +62,7 @@ function FormLote({ aoFechar, lote }: { aoFechar: () => void; lote?: EntregaLote
   const [setor, setSetor] = useState("");
   const [salvando, setSalvando] = useState(false);
   const candidatos = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && !ja.has(p.id) && (!setor || p.setor_id === setor) &&
-    (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${p.matricula}`).includes(normalizar(busca))));
+    (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${fmtMatricula(p.matricula)}`).includes(normalizar(busca))));
   const todos = candidatos.length > 0 && candidatos.every((p) => sel.has(p.id));
 
   const gravar = async () => {
@@ -103,7 +103,7 @@ function FormLote({ aoFechar, lote }: { aoFechar: () => void; lote?: EntregaLote
         {candidatos.map((p) => (
           <label key={p.id} className={cx("flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-fundo", sel.has(p.id) && "bg-caqui-50")}>
             <input type="checkbox" className="accent-caqui" checked={sel.has(p.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />
-            <span className="w-24 shrink-0 font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla}</span>{p.nome_completo}<span className="ml-auto text-xs text-caqui-claro">{p.matricula}</span>
+            <span className="w-24 shrink-0 font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla}</span>{p.nome_completo}<span className="ml-auto text-xs text-caqui-claro">{fmtMatricula(p.matricula)}</span>
           </label>
         ))}
       </div>
@@ -132,7 +132,7 @@ function DetalheLote({ id }: { id: string }) {
       ],
       linhas: itens.map((i, k) => {
         const p = polMap.get(i.policial_id)!;
-        return { n: String(k + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula,
+        return { n: String(k + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula),
           carimbo: i.carimbo ? textoCarimbo(i.carimbo) : "PENDENTE — não recebido / não assinado" };
       }),
       notas: [
@@ -175,7 +175,7 @@ function DetalheLote({ id }: { id: string }) {
                 return (
                   <tr key={i.id}>
                     <td className="text-center text-caqui-claro">{k + 1}</td>
-                    <td className="whitespace-nowrap"><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {p?.matricula}</span></td>
+                    <td className="whitespace-nowrap"><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
                     <td>{i.carimbo ? (
                       <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
                         <CheckCircle2 className="mt-0.5 size-4 shrink-0" />

@@ -5,7 +5,7 @@ import { COMPORTAMENTOS, CONDICOES, ESCALAS, QUADROS, type CnhCategoria, type Po
 import { DocumentosPM } from "./DocumentosPM";
 import { backend } from "@/lib/backend";
 import { foto3x4 } from "@/lib/imagem";
-import { cpfValido, diffDias, fmtCPF, hojeISO, mascaraCPF, mascaraTelefone, soDigitos, tempoServicoCurto } from "@/lib/format";
+import { cpfValido, diffDias, fmtCPF, fmtMatricula, hojeISO, mascaraCPF, mascaraMatricula, matriculaValida, mascaraTelefone, soDigitos, tempoServicoCurto } from "@/lib/format";
 import { STATUS_MANUAIS, ehCivil, pendenciasCadastro } from "@/lib/status";
 import { Abas, Botao, Campo, Chave, Entrada, Foto, Modal, Selecao, AreaTexto, Selo, confirmar } from "./ui";
 
@@ -40,6 +40,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
     const e: Record<string, string> = {};
     if (!p.nome_completo?.trim()) e.nome_completo = "Informe o nome completo";
     if (!p.matricula?.trim()) e.matricula = "Informe a matrícula";
+    else if (!matriculaValida(p.matricula, civil)) e.matricula = civil ? "Matrícula inválida" : "A matrícula tem 9 dígitos (ex.: 30.490.085-7)";
     if (!cpfValido(p.cpf ?? "")) e.cpf = "CPF inválido";
     if (!p.posto_id) e.posto_id = "Selecione o posto/graduação ou o vínculo civil";
     if (p.recebe_cet && !p.cet_percentual) e.cet_percentual = "Informe o percentual da CET";
@@ -159,7 +160,8 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
             </Campo>
           )}
           <Campo rotulo="Matrícula *" erro={erros.matricula} className="sm:col-span-2">
-            <Entrada value={p.matricula ?? ""} inputMode="numeric" onChange={(e) => set("matricula", e.target.value.trim())} />
+            <Entrada value={civil ? soDigitos(p.matricula) : mascaraMatricula(p.matricula ?? "")} inputMode="numeric" placeholder={civil ? "" : "00.000.000-0"}
+              onChange={(e) => set("matricula", soDigitos(e.target.value).slice(0, civil ? 15 : 9))} />
           </Campo>
           <Campo rotulo="CPF *" erro={erros.cpf} className="sm:col-span-2">
             <Entrada value={mascaraCPF(p.cpf ?? "")} inputMode="numeric" onChange={(e) => set("cpf", e.target.value)} />
@@ -315,7 +317,7 @@ export function PolicialForm({ inicial, aoFechar }: { inicial: Partial<Policial>
             <Entrada type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={pin} onChange={(e) => setPin(soDigitos(e.target.value))} />
           </Campo>
           {pin && pin.length < 4 && <p className="text-xs text-red-700">Mínimo de 4 dígitos.</p>}
-          {editando && <p className="text-xs text-caqui-claro">CPF {fmtCPF(p.cpf)} • Matrícula {p.matricula}</p>}
+          {editando && <p className="text-xs text-caqui-claro">CPF {fmtCPF(p.cpf)} • Matrícula {fmtMatricula(p.matricula)}</p>}
         </div>
       )}
     </Modal>

@@ -4,7 +4,7 @@ import { useApp } from "@/context/AppData";
 import type { Policial } from "@/lib/types";
 import { Botao, Cabecalho, Campo, Cartao, Entrada, Selo, Kpi } from "@/components/ui";
 import { PolicialForm } from "@/components/PolicialForm";
-import { fmtData, hojeISO, limitesMes } from "@/lib/format";
+import { fmtData, hojeISO, limitesMes, fmtMatricula } from "@/lib/format";
 import { baixar } from "@/lib/imagem";
 import { linhaMapa, planilhaMapa, type LinhaMapa } from "@/lib/mapaEfetivo";
 
@@ -94,7 +94,7 @@ export default function MapaEfetivo() {
                       <button type="button" className="text-left font-medium text-storm-dark hover:underline" onClick={() => setEditar(efetivo.find((p) => p.id === l.policialId) ?? null)}>{l.nome}</button>
                       {!!l.pendencias.length && <Selo className="ml-1" cor="bg-amber-50 text-amber-800 ring-amber-200">{l.pendencias.length}</Selo>}
                     </td>
-                    <td className="px-1.5">{l.matricula}</td>
+                    <td className="px-1.5">{fmtMatricula(l.matricula)}</td>
                     <td className={`px-1.5 ${falta("data de nascimento")}`}>{l.nascimento ? fmtData(l.nascimento) : ""}</td>
                     <td className={`px-1.5 text-center ${falta("sexo")}`}>{l.sexo}</td>
                     <td className="px-1.5">{l.quadro}</td>

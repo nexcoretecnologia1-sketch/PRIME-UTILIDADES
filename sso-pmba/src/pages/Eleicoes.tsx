@@ -8,7 +8,7 @@ import { backend } from "@/lib/backend";
 import type { Apuracao, CandidatoEleicao, CategoriaPM, Eleicao, Policial } from "@/lib/types";
 import { Abas, AreaTexto, Botao, Cabecalho, Campo, Cartao, Entrada, Foto, Modal, Selecao, Selo, Vazio, confirmar, cx } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
-import { fmtData, fmtDataHora, MESES, normalizar } from "@/lib/format";
+import { fmtData, fmtDataHora, MESES, normalizar, fmtMatricula } from "@/lib/format";
 
 type Aba = "eleicoes" | "galeria";
 export const NOME_CATEGORIA: Record<CategoriaPM, string> = { oficial: "Oficial", praca: "Praça" };
@@ -55,7 +55,7 @@ function NovaEleicao({ aoFechar }: { aoFechar: () => void }) {
   const [salvando, setSalvando] = useState(false);
 
   const elegiveis = useMemo(() => efetivo.filter((p) => p.situacao_cadastro === "aprovado" && categoriaDe(p, mp) === f.categoria), [efetivo, mp, f.categoria]);
-  const lista = elegiveis.filter((p) => !busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${p.matricula}`).includes(normalizar(busca)));
+  const lista = elegiveis.filter((p) => !busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${fmtMatricula(p.matricula)}`).includes(normalizar(busca)));
   const jaExiste = eleicoes.some((e) => e.periodo === f.periodo && (e.mes ?? 0) === (f.periodo === "mes" ? f.mes : 0) && e.ano === f.ano && e.categoria === f.categoria);
   const marcar = (p: Policial) => setSel((s) => s.some((c) => c.policial_id === p.id) ? s.filter((c) => c.policial_id !== p.id) : [...s, { policial_id: p.id, motivo: "" }]);
 
@@ -123,7 +123,7 @@ function NovaEleicao({ aoFechar }: { aoFechar: () => void }) {
               className={cx("flex w-full items-center gap-2 border-b border-caqui-100 px-3 py-2 text-left text-sm last:border-0", ativo ? "bg-storm-dark text-white" : "hover:bg-fundo")}>
               {ativo ? <CheckCircle2 className="size-4 shrink-0" /> : <span className="size-4 shrink-0 rounded-full border border-caqui-200" />}
               <span className="w-20 shrink-0 font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</span>
-              <span className="truncate">{p.nome_completo}</span><span className="ml-auto text-xs opacity-70">{p.matricula}</span>
+              <span className="truncate">{p.nome_completo}</span><span className="ml-auto text-xs opacity-70">{fmtMatricula(p.matricula)}</span>
             </button>
           );
         })}
@@ -210,11 +210,11 @@ function CartaoEleicao({ e }: { e: Eleicao }) {
       `realizada por votação eletrônica do efetivo da ${opm.nome_oficial}, mediante identificação por matrícula e CPF, com um voto por policial militar.`,
       `Foram indicados pelo Comando: ${e.candidatos.map((c) => `${c.posto ?? ""} ${c.nome}${c.motivo ? ` (${c.motivo})` : ""}`).join("; ")}.`,
       `Apurados ${e.total_votos} voto(s), o resultado foi: ${(e.resultado ?? []).map((r) => `${nomeCand(r.policial_id)}: ${r.votos} voto(s)`).join("; ")}.`,
-      e.vencedor_id ? `Foi eleito(a) o(a) ${e.vencedor_posto ?? ""} ${e.vencedor_nome}, matrícula nº ${e.vencedor_matricula}, com ${e.votos_vencedor ?? 0} voto(s)` +
+      e.vencedor_id ? `Foi eleito(a) o(a) ${e.vencedor_posto ?? ""} ${e.vencedor_nome}, matrícula nº ${fmtMatricula(e.vencedor_matricula)}, com ${e.votos_vencedor ?? 0} voto(s)` +
         `${e.justificativa ? `. Observação: ${e.justificativa}` : ""}.` : "Não houve eleito.",
       "Nada mais havendo a tratar, lavrou-se a presente ata.",
     ] : [
-      `O Comando da ${opm.nome_oficial} DESIGNA o(a) ${e.vencedor_posto ?? ""} ${e.vencedor_nome}, matrícula nº ${e.vencedor_matricula}, como ${titulo}.`,
+      `O Comando da ${opm.nome_oficial} DESIGNA o(a) ${e.vencedor_posto ?? ""} ${e.vencedor_nome}, matrícula nº ${fmtMatricula(e.vencedor_matricula)}, como ${titulo}.`,
       e.justificativa ? `Justificativa: ${e.justificativa}` : "Designação feita diretamente pelo Comando da unidade.",
       "Publique-se em Boletim Interno e registre-se nos assentamentos funcionais do(a) designado(a).",
     ];
@@ -235,7 +235,7 @@ function CartaoEleicao({ e }: { e: Eleicao }) {
           <div className="min-w-0">
             <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-widest text-caqui-200"><Trophy className="size-3.5" /> Eleito</p>
             <p className="truncate text-lg font-bold">{e.vencedor_posto} {e.vencedor_nome}</p>
-            <p className="text-xs text-caqui-200">Mat. {e.vencedor_matricula}{e.modo === "votacao" ? ` • ${e.votos_vencedor ?? 0} de ${e.total_votos} voto(s)` : ""}</p>
+            <p className="text-xs text-caqui-200">Mat. {fmtMatricula(e.vencedor_matricula)}{e.modo === "votacao" ? ` • ${e.votos_vencedor ?? 0} de ${e.total_votos} voto(s)` : ""}</p>
           </div>
         </div>
       )}

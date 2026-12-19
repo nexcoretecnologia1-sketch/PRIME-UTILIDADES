@@ -23,6 +23,9 @@ export interface Opm {
   chefe_p1_posto: string | null;
   cet_percentuais: number[];
   portal_token: string;
+  /** Unidade superior (comando) e tipo na árvore de unidades. O vínculo só muda com aprovação. */
+  parent_id?: string | null;
+  tipo?: "comando" | "unidade" | "subunidade";
   portal_ativo: boolean;
   tv_token: string;
   tv_ativo: boolean;

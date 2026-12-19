@@ -4,7 +4,7 @@ import { Award, BadgeCheck, CheckCircle2, Loader2, Lock, ShieldAlert, Trophy } f
 import { backend } from "@/lib/backend";
 import type { EleicaoPublica } from "@/lib/types";
 import { Botao, Campo, Entrada, Foto, cx } from "@/components/ui";
-import { cpfValido, fmtDataHora, MESES, mascaraCPF, soDigitos } from "@/lib/format";
+import { cpfValido, fmtDataHora, MESES, mascaraCPF, mascaraMatricula, soDigitos } from "@/lib/format";
 
 /** Página pública da eleição do PM Padrão: o policial do Pecúlio vota com matrícula e CPF. */
 export default function Votacao() {
@@ -97,7 +97,7 @@ export default function Votacao() {
             </div>
             <div className="space-y-3 rounded-2xl bg-white p-5 shadow-lg">
               <p className="font-bold text-storm-dark">Identificação do eleitor</p>
-              <Campo rotulo="Matrícula"><Entrada required inputMode="numeric" value={matricula} onChange={(x) => setMatricula(soDigitos(x.target.value))} /></Campo>
+              <Campo rotulo="Matrícula"><Entrada required inputMode="numeric" value={mascaraMatricula(matricula)} placeholder="00.000.000-0" onChange={(x) => setMatricula(soDigitos(x.target.value).slice(0, 15))} /></Campo>
               <Campo rotulo="CPF"><Entrada required inputMode="numeric" value={mascaraCPF(cpf)} onChange={(x) => setCpf(x.target.value)} /></Campo>
               {erro && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
               <Botao type="submit" className="w-full py-3" carregando={enviando} disabled={!escolha}>Confirmar voto</Botao>

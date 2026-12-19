@@ -5,7 +5,7 @@ import type { Policial } from "@/lib/types";
 import { Botao, Cabecalho, Cartao, Chave, cx, Vazio } from "@/components/ui";
 import { Exportar } from "@/components/Exportar";
 import { PolicialForm } from "@/components/PolicialForm";
-import { addDias, fmtData, hojeISO, parseISO } from "@/lib/format";
+import { addDias, fmtData, hojeISO, parseISO, fmtMatricula } from "@/lib/format";
 
 /** Uma fatia de um indicador: rótulo + quem está nela (um PM pode estar em várias, ex.: CNH AB conta em A e em B). */
 interface Fatia { rotulo: string; lista: Policial[]; detalhe?: (p: Policial) => string }
@@ -97,7 +97,7 @@ export default function Estatisticas() {
           { key: "ord", label: "Ord.", largura: 0.5, centro: true }, { key: "posto", label: "Posto/Grad.", largura: 1.2 },
           { key: "nome", label: "Nome", largura: 3.4 }, { key: "mat", label: "Matrícula", largura: 1.2 }, { key: "det", label: "Detalhe", largura: 1.6 },
         ],
-        linhas: f.lista.map((p, i) => ({ ord: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula, det: f.detalhe?.(p) ?? "" })),
+        linhas: f.lista.map((p, i) => ({ ord: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula), det: f.detalhe?.(p) ?? "" })),
       } : {
         colunas: [{ key: "r", label: ind.titulo, largura: 3 }, { key: "q", label: "Quantidade", largura: 1, centro: true }, { key: "pc", label: "% do efetivo", largura: 1, centro: true }],
         linhas: fatias.map((x) => ({ r: x.rotulo, q: String(x.lista.length), pc: `${base.length ? Math.round((x.lista.length / base.length) * 1000) / 10 : 0}%` })),
@@ -157,7 +157,7 @@ export default function Estatisticas() {
                 <thead><tr><th>Posto/Grad.</th><th>Nome</th><th>Matrícula</th>{aberto.f.detalhe && <th>Detalhe</th>}</tr></thead>
                 <tbody>{aberto.f.lista.map((p) => (
                   <tr key={p.id} className="cursor-pointer hover:bg-caqui-50" onClick={() => setEditar(p)}>
-                    <td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td><td>{p.nome_completo}</td><td>{p.matricula}</td>
+                    <td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td><td>{p.nome_completo}</td><td>{fmtMatricula(p.matricula)}</td>
                     {aberto.f.detalhe && <td className="whitespace-nowrap">{aberto.f.detalhe(p)}</td>}
                   </tr>))}</tbody>
               </table>

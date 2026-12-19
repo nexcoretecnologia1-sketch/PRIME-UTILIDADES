@@ -117,7 +117,7 @@ export function criarDemo(): DemoDB {
         id: uid(), opm_id: opmId, foto_url: i % 9 === 4 ? null : avatarDemo(i % 2 ? s1 : nome, i), posto_id: P(sigla),
         cargo_funcao: civil ? CARGOS_CIVIS[k % CARGOS_CIVIS.length] : null,
         nome_completo: `${nome} ${s1} ${s2}`, nome_guerra: civil ? null : i % 2 ? s1 : nome,
-        matricula: String(30000000 + i * 1373), cpf: cpfFicticio(i), rg: String(10000000 + i * 911) + "-0",
+        matricula: String(304000000 + i * 13731), cpf: cpfFicticio(i), rg: String(10000000 + i * 911) + "-0",
         data_nascimento: `${anoAdm - 22 - (i % 6)}-${String((i % 12) + 1).padStart(2, "0")}-${String((i * 3) % 27 + 1).padStart(2, "0")}`,
         data_admissao: `${anoAdm}-${String(((i * 5) % 12) + 1).padStart(2, "0")}-${String((i % 20) + 1).padStart(2, "0")}`,
         tipo_sanguineo: ["O+", "A+", "B+", "AB+", "O-", "A-"][i % 6], telefone: `(71) 9${String(80000000 + i * 4321).slice(0, 4)}-${String(1000 + i * 37).slice(0, 4)}`,

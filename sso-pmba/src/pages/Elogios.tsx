@@ -9,7 +9,7 @@ import { Exportar } from "@/components/Exportar";
 import {
   aplicarVariaveis, ehModeloElogio, MODELOS_ELOGIO, NATUREZAS_ELOGIO, valoresVariaveis, VARIAVEIS, VARIAVEIS_ELOGIO,
 } from "@/lib/modelos";
-import { dataExtenso, fmtData, hojeISO, normalizar } from "@/lib/format";
+import { dataExtenso, fmtData, hojeISO, normalizar, fmtMatricula } from "@/lib/format";
 import { baixar } from "@/lib/imagem";
 import { MIME_DOCX, preencherDocx, variaveisDocx } from "@/lib/docxModelo";
 
@@ -55,9 +55,9 @@ function Novo({ aoConcluir }: { aoConcluir: () => void }) {
   const [mid, setMid] = useState("");
   const modelo = modelos.find((m) => m.id === mid) ?? modelos.find((m) => m.codigo === (tipo === "coletivo" ? "ELOGIO_COLETIVO" : "ELOGIO")) ?? modelos[0];
   const pols = sel.map((id) => efetivo.find((p) => p.id === id)).filter(Boolean) as Policial[];
-  const opcoes = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${p.matricula}`).includes(normalizar(busca))));
+  const opcoes = efetivo.filter((p) => p.situacao_cadastro === "aprovado" && (!busca || normalizar(`${p.nome_completo} ${p.nome_guerra} ${fmtMatricula(p.matricula)}`).includes(normalizar(busca))));
   const posto = (p: Policial) => mp.get(p.posto_id ?? "")?.sigla ?? "";
-  const lista = pols.map((p) => `${posto(p)} ${p.nome_completo}, mat. ${p.matricula}`).join("\n");
+  const lista = pols.map((p) => `${posto(p)} ${p.nome_completo}, mat. ${fmtMatricula(p.matricula)}`).join("\n");
 
   const valores = (p: Policial, numero = "") => ({
     ...(opm ? valoresVariaveis({ policial: p, posto: posto(p), setor: setoresMap.get(p.setor_id ?? "")?.nome ?? "—", status: status(p), opm, ferias, afastamentos, tipos: tiposMap }) : {}),

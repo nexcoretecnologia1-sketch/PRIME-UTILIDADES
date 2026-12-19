@@ -1,6 +1,6 @@
 // Modelos de certidões/declarações e variáveis dinâmicas
 import type { Afastamento, Ferias, Opm, Policial, TipoAfastamento } from "./types";
-import { dataExtenso, fmtCPF, fmtData, tempoEntre, tempoServicoExtenso } from "./format";
+import { dataExtenso, fmtCPF, fmtData, tempoEntre, tempoServicoExtenso, fmtMatricula } from "./format";
 import { feriasFim } from "./status";
 
 export const VARIAVEIS: { chave: string; descricao: string }[] = [
@@ -91,7 +91,7 @@ export function valoresVariaveis(d: DadosVariaveis): Record<string, string> {
     POSTO_GRAD: d.posto,
     NOME_COMPLETO: p.nome_completo,
     NOME_GUERRA: p.nome_guerra ?? "",
-    MATRICULA: p.matricula,
+    MATRICULA: fmtMatricula(p.matricula),
     CPF: fmtCPF(p.cpf),
     RG: p.rg ?? "—",
     DATA_NASCIMENTO: fmtData(p.data_nascimento),

@@ -150,7 +150,8 @@ class SupabaseBackend implements Backend {
   async listar<T extends TableName>(t: T) {
     const todos: Tabelas[T][] = [];
     for (let de = 0; ; de += 1000) {
-      const { data, error } = await this.sb.from(t).select("*").range(de, de + 999);
+      // só a própria unidade: o comando também enxerga as subordinadas (RLS), mas elas são carregadas à parte
+      const { data, error } = await this.sb.from(t).select("*").eq("opm_id", this.opmId!).range(de, de + 999);
       if (error) throw error;
       todos.push(...(data as Tabelas[T][]));
       if (!data || data.length < 1000) break;
@@ -428,6 +429,7 @@ class DemoBackend implements Backend {
     const lista = this.db[t] as unknown as Record<string, unknown>[];
     const r = { ...(row as Record<string, unknown>) };
     if (t === "policiais") {
+      if ("matricula" in r) r.matricula = soDigitos(String(r.matricula ?? ""));  // mesma normalização do banco
       const dup = lista.find((x) => x.matricula === r.matricula && x.id !== r.id);
       if (dup) throw new Error("Registro duplicado (ex.: matrícula já cadastrada nesta unidade).");
     }
@@ -465,6 +467,7 @@ class DemoBackend implements Backend {
     const lista = this.db[t] as unknown as Record<string, unknown>[];
     for (const row of rows) {
       const r = { ...(row as Record<string, unknown>) };
+      if (t === "policiais" && "matricula" in r) r.matricula = soDigitos(String(r.matricula ?? ""));
       const existente = t === "policiais"
         ? lista.find((x) => x.matricula === r.matricula)
         : lista.find((x) => x.id === r.id);
@@ -563,7 +566,7 @@ class DemoBackend implements Backend {
   }
   private acharPortal(token: string, matricula: string, cpf: string): Policial | undefined {
     if (token !== this.db.opm.portal_token || !this.db.opm.portal_ativo) return undefined;
-    return this.db.policiais.find((p) => p.matricula === matricula.trim() && soDigitos(p.cpf) === soDigitos(cpf));
+    return this.db.policiais.find((p) => soDigitos(p.matricula) === soDigitos(matricula) && soDigitos(p.cpf) === soDigitos(cpf));
   }
   async portalAcessar(token: string, matricula: string, cpf: string): Promise<PortalAcesso | null> {
     await this.pronto;
@@ -582,9 +585,9 @@ class DemoBackend implements Backend {
   }
   async portalEnviar(token: string, d: Record<string, unknown>) {
     if (token !== this.db.opm.portal_token || !this.db.opm.portal_ativo) throw new Error("Link inválido ou desativado");
-    const mat = String(d.matricula ?? "").trim(), cpf = String(d.cpf ?? "");
+    const mat = soDigitos(String(d.matricula ?? "")), cpf = String(d.cpf ?? "");
     if (!mat || soDigitos(cpf).length !== 11) throw new Error("Matrícula e CPF são obrigatórios");
-    let p = this.db.policiais.find((x) => x.matricula === mat);
+    let p = this.db.policiais.find((x) => soDigitos(x.matricula) === mat);
     if (p && soDigitos(p.cpf) !== soDigitos(cpf)) throw new Error("Matrícula já cadastrada com outro CPF. Procure a P1.");
     const campos = ["nome_completo", "nome_guerra", "posto_id", "rg", "data_nascimento", "data_admissao", "tipo_sanguineo", "telefone",
       "email", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf", "setor_id", "cnh_numero", "cnh_categoria", "cnh_validade", "foto_url", "cargo_funcao",
@@ -786,7 +789,7 @@ class DemoBackend implements Backend {
     const e = this.db.eleicoes.find((x) => x.token === token && x.modo === "votacao");
     if (!info || !e) throw new Error("Votação não encontrada");
     if (!info.eleicao.aberta) throw new Error("Esta votação está encerrada");
-    const p = this.db.policiais.find((x) => x.matricula === matricula.trim() && soDigitos(x.cpf) === soDigitos(cpf) && x.situacao_cadastro === "aprovado");
+    const p = this.db.policiais.find((x) => soDigitos(x.matricula) === soDigitos(matricula) && soDigitos(x.cpf) === soDigitos(cpf) && x.situacao_cadastro === "aprovado");
     if (!p) throw new Error("Matrícula e CPF não conferem com o Pecúlio da unidade");
     if (!this.categoria(p.posto_id)) throw new Error("Somente policiais militares do efetivo votam");
     if (!e.candidatos.some((c) => c.policial_id === candidatoId)) throw new Error("Candidato inválido");

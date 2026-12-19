@@ -9,7 +9,7 @@ import { Abas, Botao, Campo, Cartao, Cabecalho, Chave, Entrada, Selo, confirmar 
 import { Exportar } from "@/components/Exportar";
 import { backend } from "@/lib/backend";
 import { reduzirLogo } from "@/lib/imagem";
-import { fmtDataHora } from "@/lib/format";
+import { fmtDataHora, fmtMatricula } from "@/lib/format";
 import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 type Aba = "unidade" | "documentos" | "postos" | "setores" | "cet" | "portal" | "tv";
@@ -132,7 +132,7 @@ function PadraoDocumentos() {
   const teste = (formato: Formato) => emitir({
     tipo: "TESTE", formato, arquivo: "Teste_Padrao", titulo: "Documento de teste do padrão institucional", subtitulo: "Verifique cabeçalho, rodapé e numeração",
     tabela: { colunas: [{ key: "n", label: "Nº", largura: 0.5, centro: true }, { key: "posto", label: "Posto/Grad.", largura: 1.3 }, { key: "nome", label: "Nome", largura: 3 }, { key: "mat", label: "Matrícula", largura: 1.2 }],
-      linhas: efetivo.slice(0, 8).map((p, i) => ({ n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: p.matricula })) },
+      linhas: efetivo.slice(0, 8).map((p, i) => ({ n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula) })) },
   });
   const contato = [opm.endereco, opm.cidade_uf, opm.telefone && `Tel.: ${opm.telefone}`, opm.email].filter(Boolean).join(" • ");
   return (
