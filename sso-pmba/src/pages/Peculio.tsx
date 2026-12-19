@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SeloUnidade } from "@/components/SeloUnidade";
 import { useSearchParams } from "react-router-dom";
 import { CheckCheck, Download, Filter, Plus, Search, Users, X } from "lucide-react";
 import { useApp } from "@/context/AppData";
@@ -10,7 +11,7 @@ import { diffDias, fmtData, hojeISO, normalizar, soDigitos, fmtMatricula } from 
 import { ehCivil, grupoStatus, pendenciasCadastro } from "@/lib/status";
 
 export default function Peculio() {
-  const { efetivo, mp, setoresMap, postos_graduacoes, setores, status, fotoUrl, salvar, toast } = useApp();
+  const { efetivo, mp, setoresMap, postos_graduacoes, setores, status, fotoUrl, salvar, toast, somenteLeitura } = useApp();
   const [params, setParams] = useSearchParams();
   const [busca, setBusca] = useState("");
   const [editando, setEditando] = useState<Partial<Policial> | null | "novo">(null);
@@ -26,8 +27,9 @@ export default function Peculio() {
     const q = normalizar(busca);
     return efetivo.filter((p) => {
       if (q && !normalizar(`${p.nome_completo} ${p.nome_guerra ?? ""} ${fmtMatricula(p.matricula)}`).includes(q) && !soDigitos(p.cpf).includes(soDigitos(busca) || "x") && !soDigitos(p.matricula).includes(soDigitos(busca) || "x")) return false;
-      if (f.posto && p.posto_id !== f.posto) return false;
-      if (f.setor && p.setor_id !== f.setor) return false;
+      // por id ou pelo nome (na visão do orgânico cada unidade tem seus próprios postos e setores)
+      if (f.posto && p.posto_id !== f.posto && mp.get(p.posto_id ?? "")?.sigla !== f.posto) return false;
+      if (f.setor && p.setor_id !== f.setor && setoresMap.get(p.setor_id ?? "")?.nome !== f.setor) return false;
       if (f.situacao === "pendente" && p.situacao_cadastro !== "aguardando_conferencia") return false;
       if (f.grupo && (p.situacao_cadastro !== "aprovado" || grupoStatus(status(p)) !== f.grupo)) return false;
       if (f.grat === "cet" && !p.recebe_cet) return false;
@@ -55,7 +57,7 @@ export default function Peculio() {
         sub={`${efetivo.length} registro(s) • ordenação automática por precedência hierárquica PMBA e antiguidade`}
         acoes={<>
           <Botao variante="secundario" icone={<Download className="size-4" />} onClick={() => setExportando(true)}>Exportar</Botao>
-          <Botao icone={<Plus className="size-4" />} onClick={() => setEditando("novo")}>Novo cadastro</Botao>
+          {!somenteLeitura && <Botao icone={<Plus className="size-4" />} onClick={() => setEditando("novo")}>Novo cadastro</Botao>}
         </>} />
 
       {pendentes.length > 0 && f.situacao !== "pendente" && (
@@ -80,11 +82,11 @@ export default function Peculio() {
           </div>
           <Selecao className="md:col-span-2" value={f.posto} onChange={(e) => setF("posto", e.target.value)} aria-label="Posto">
             <option value="">Todos os postos</option>
-            {[...postos_graduacoes].sort((a, b) => a.peso - b.peso).map((p) => <option key={p.id} value={p.id}>{p.sigla}</option>)}
+            {unicos([...postos_graduacoes].sort((a, b) => a.peso - b.peso).map((p) => p.sigla)).map((s) => <option key={s} value={s}>{s}</option>)}
           </Selecao>
           <Selecao className="md:col-span-2" value={f.setor} onChange={(e) => setF("setor", e.target.value)} aria-label="Setor">
             <option value="">Todos os setores</option>
-            {setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            {unicos(setores.map((s) => s.nome)).map((n) => <option key={n} value={n}>{n}</option>)}
           </Selecao>
           <Selecao className="md:col-span-2" value={f.grupo} onChange={(e) => setF("grupo", e.target.value)} aria-label="Situação">
             <option value="">Toda situação</option><option>Prontos</option><option>Férias</option><option>Afastados</option>
@@ -121,13 +123,13 @@ export default function Peculio() {
                   const st = status(p);
                   const dCnh = p.cnh_validade ? diffDias(hoje, p.cnh_validade) : null;
                   return (
-                    <tr key={p.id} className="cursor-pointer" onClick={() => setEditando(p)}>
+                    <tr key={p.id} className={somenteLeitura ? "" : "cursor-pointer"} onClick={() => { if (!somenteLeitura) setEditando(p); }}>
                       <td className="text-center font-semibold tabular-nums text-caqui-claro">{ordem}</td>
                       <td><Foto url={fotoUrl(p)} nome={p.nome_completo} tamanho="size-9" /></td>
                       <td className="whitespace-nowrap font-semibold text-storm-dark">{mp.get(p.posto_id ?? "")?.sigla ?? <span className="text-red-700">sem posto</span>}</td>
                       <td>
                         <p className="font-medium">{p.nome_completo.split(" ").map((w, i) => (
-                          <span key={i} className={cx(p.nome_guerra && p.nome_guerra.split(" ").includes(w) && "font-extrabold text-storm-dark")}>{w} </span>))}</p>
+                          <span key={i} className={cx(p.nome_guerra && p.nome_guerra.split(" ").includes(w) && "font-extrabold text-storm-dark")}>{w} </span>))}<SeloUnidade opmId={p.opm_id} /></p>
                         <p className="text-xs text-caqui-claro">{ehCivil(p, mp) ? (p.cargo_funcao || "Funcionário civil") : `Adm. ${fmtData(p.data_admissao)}`}</p>
                         {pendenciasCadastro(p, mp).length > 0 && (
                           <p className="mt-0.5 text-[11px] font-semibold text-amber-700">Pendente: {pendenciasCadastro(p, mp).join(", ")}</p>
@@ -150,7 +152,7 @@ export default function Peculio() {
                         </div>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {p.situacao_cadastro === "aguardando_conferencia"
+                        {somenteLeitura ? null : p.situacao_cadastro === "aguardando_conferencia"
                           ? <Botao className="!px-2.5 !py-1.5 !text-xs" variante="escuro" icone={<CheckCheck className="size-3.5" />} onClick={() => aprovar(p)}>Aprovar</Botao>
                           : <Botao className="!px-2.5 !py-1.5 !text-xs" variante="secundario" onClick={() => setEditando(p)}>Abrir</Botao>}
                       </td>
@@ -169,3 +171,5 @@ export default function Peculio() {
     </>
   );
 }
+
+const unicos = (xs: string[]) => [...new Set(xs)];

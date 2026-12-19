@@ -22,6 +22,8 @@ export interface Backend {
   opm(): Promise<Opm>;
   salvarOpm(patch: Partial<Opm>): Promise<Opm>;
   listar<T extends TableName>(t: T): Promise<Tabelas[T][]>;
+  /** Leitura consolidada (grande comando): só policiais, férias, afastamentos, postos, setores e tipos de afastamento */
+  listarDe<T extends TableName>(t: T, opmIds: string[]): Promise<Tabelas[T][]>;
   salvar<T extends TableName>(t: T, row: Partial<Tabelas[T]>): Promise<Tabelas[T]>;
   salvarVarios<T extends TableName>(t: T, rows: Partial<Tabelas[T]>[]): Promise<void>;
   excluir(t: TableName, id: string): Promise<void>;
@@ -156,6 +158,17 @@ class SupabaseBackend implements Backend {
     for (let de = 0; ; de += 1000) {
       // só a própria unidade: o comando também enxerga as subordinadas (RLS), mas elas são carregadas à parte
       const { data, error } = await this.sb.from(t).select("*").eq("opm_id", this.opmId!).range(de, de + 999);
+      if (error) throw error;
+      todos.push(...(data as Tabelas[T][]));
+      if (!data || data.length < 1000) break;
+    }
+    return todos;
+  }
+  async listarDe<T extends TableName>(t: T, opmIds: string[]) {
+    const todos: Tabelas[T][] = [];
+    if (!opmIds.length) return todos;
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await this.sb.from(t).select("*").in("opm_id", opmIds).order("id").range(de, de + 999);
       if (error) throw error;
       todos.push(...(data as Tabelas[T][]));
       if (!data || data.length < 1000) break;
@@ -420,6 +433,8 @@ class DemoBackend implements Backend {
     this.db.inscricoes_cursos ??= [];
     this.db.opm.tv_token ??= "demo-tv";
     this.db.opm.tv_ativo ??= true;
+    // a demonstração é um grande comando com uma subordinada fictícia (visão do orgânico)
+    this.db.opm.tipo = "comando";
     this.pronto = salvo ? Promise.resolve() : this.semearPins();
   }
   private async semearPins() {
@@ -467,6 +482,28 @@ class DemoBackend implements Backend {
   async listar<T extends TableName>(t: T) {
     await this.pronto;
     return structuredClone(this.db[t]) as unknown as Tabelas[T][];
+  }
+  /** Subordinada fictícia (só leitura) para demonstrar a visão do grande comando */
+  private sub: DemoDB | null = null;
+  private subordinada() {
+    if (!this.sub) {
+      const s = criarDemo();
+      s.opm = { ...s.opm, nome_oficial: "1º Pelotão Destacado (demonstração)", sigla: "1º PEL DEMO", tipo: "unidade", parent_id: this.db.opm.id, cidade_uf: "Cidade Vizinha - BA" };
+      const manter = new Set(s.policiais.slice(0, 18).map((p) => p.id));
+      s.policiais = s.policiais.filter((p) => manter.has(p.id)).map((p) => ({ ...p, foto_url: null, matricula: String(Number(p.matricula) + 100000000) }));
+      s.ferias = s.ferias.filter((f) => manter.has(f.policial_id));
+      s.afastamentos = s.afastamentos.filter((a) => manter.has(a.policial_id));
+      this.sub = s;
+    }
+    return this.sub;
+  }
+  async listarDe<T extends TableName>(t: T, opmIds: string[]) {
+    await this.pronto;
+    const out: unknown[] = [];
+    if (opmIds.includes(this.db.opm.id)) out.push(...(this.db[t] as unknown[]));
+    const s = this.subordinada();
+    if (opmIds.includes(s.opm.id)) out.push(...(s[t] as unknown[]));
+    return structuredClone(out) as Tabelas[T][];
   }
   async salvar<T extends TableName>(t: T, row: Partial<Tabelas[T]>) {
     const lista = this.db[t] as unknown as Record<string, unknown>[];
@@ -705,8 +742,8 @@ class DemoBackend implements Backend {
     if (ocupado) throw new Error(`Esta unidade já tem um ${NOME_PERFIL[perfil]} (ou convite pendente). Remova o atual antes de designar outro.`);
   }
   async unidades(): Promise<UnidadeArvore[]> {
-    const o = this.db.opm;
-    return [{ id: o.id, nome_oficial: o.nome_oficial, sigla: o.sigla, tipo: o.tipo ?? "unidade", parent_id: o.parent_id ?? null, cidade_uf: o.cidade_uf }];
+    return [this.db.opm, this.subordinada().opm].map((o) => ({ id: o.id, nome_oficial: o.nome_oficial, sigla: o.sigla,
+      tipo: o.tipo ?? "unidade", parent_id: o.parent_id ?? null, cidade_uf: o.cidade_uf }));
   }
   async definirUnidadeAtiva() {}
   async criarUnidade(): Promise<string> { throw new Error("A demonstração tem uma única unidade. Em produção, o Administrador cria as unidades do seu grande comando aqui."); }

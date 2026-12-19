@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SeloUnidade } from "@/components/SeloUnidade";
 import { Link } from "react-router-dom";
 import { BarChart3, Cake, CalendarDays, FileClock, Map, Users } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
@@ -8,7 +9,7 @@ import { ExportPeculio } from "@/components/ExportPeculio";
 import { fmtData, fmtDataHora, MESES, parseISO, fmtMatricula } from "@/lib/format";
 
 export default function Relatorios() {
-  const { efetivo, mp, emitir, documentos_emitidos, polMap } = useApp();
+  const { efetivo, mp, emitir, documentos_emitidos, polMap, unidadeDe } = useApp();
   const [pec, setPec] = useState(false);
   const [mes, setMes] = useState(new Date().getMonth());
   const aprovados = efetivo.filter((p) => p.situacao_cadastro === "aprovado");
@@ -26,7 +27,7 @@ export default function Relatorios() {
         { key: "nome", label: "Nome", largura: 3.2 }, { key: "mat", label: "Matrícula", largura: 1.2 },
         { key: "data", label: "Data de nascimento", largura: 1.4 }, { key: "idade", label: "Completa (anos)", largura: 1, centro: true },
       ],
-      linhas: aniversariantes.map(({ p, dia }) => ({ dia: String(dia).padStart(2, "0"), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo,
+      linhas: aniversariantes.map(({ p, dia }) => ({ dia: String(dia).padStart(2, "0"), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: `${p.nome_completo}${unidadeDe(p.opm_id) ? ` (${unidadeDe(p.opm_id)})` : ""}`,
         mat: fmtMatricula(p.matricula), data: fmtData(p.data_nascimento), idade: String(new Date().getFullYear() - parseISO(p.data_nascimento)!.getFullYear()) })),
     },
   });
@@ -58,7 +59,7 @@ export default function Relatorios() {
               <thead><tr><th className="text-center">Dia</th><th>Posto/Grad.</th><th>Nome</th><th>Matrícula</th><th>Nascimento</th></tr></thead>
               <tbody>{aniversariantes.map(({ p, dia }) => (
                 <tr key={p.id}><td className="text-center font-bold text-storm-dark">{String(dia).padStart(2, "0")}</td><td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td>
-                  <td>{p.nome_completo}</td><td>{fmtMatricula(p.matricula)}</td><td>{fmtData(p.data_nascimento)}</td></tr>))}</tbody>
+                  <td>{p.nome_completo}<SeloUnidade opmId={p.opm_id} /></td><td>{fmtMatricula(p.matricula)}</td><td>{fmtData(p.data_nascimento)}</td></tr>))}</tbody>
             </table></div>
           )}
         </Cartao>

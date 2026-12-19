@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
+import { pode as podePerfil, type Acao } from "./lib/permissoes";
 import { PrimeiroAcesso } from "./components/DefinirSenha";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Loader2 } from "lucide-react";
@@ -61,32 +62,47 @@ function Carregando() {
   return <div className="grid min-h-[50vh] place-items-center text-caqui"><Loader2 className="size-7 animate-spin" /></div>;
 }
 
+/** Na visão de consulta (orgânico ou subordinada), telas que são só da própria unidade mostram um aviso */
+function Propria({ children }: { children: ReactNode }) {
+  const { somenteLeitura, mudarVisao, rotuloVisao } = useApp();
+  if (!somenteLeitura) return <>{children}</>;
+  return (
+    <div className="mx-auto mt-10 max-w-lg rounded-xl border border-caqui-100 bg-white p-6 text-center shadow-sm" data-testid="so-propria">
+      <p className="text-lg font-bold text-storm-dark">Esta tela é só da própria unidade</p>
+      <p className="mt-2 text-sm text-storm">Você está na visão de consulta <strong>{rotuloVisao}</strong>. Documentos, protocolos, eleições e cadastros
+        ficam com cada unidade. Volte para a visão própria para usar esta tela.</p>
+      <button onClick={() => mudarVisao("propria")} className="mt-4 rounded-lg bg-caqui px-4 py-2 text-sm font-semibold text-white hover:bg-storm">Voltar à visão própria</button>
+    </div>
+  );
+}
+
 function AreaRestrita() {
-  const { pode } = useApp();
+  const { sessao } = useApp();
+  const pode = (a: Acao) => podePerfil(sessao?.perfil, a);
   return (
     <Routes>
       <Route path="/entregas/:id/terminal" element={<EntregaTerminal />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="peculio" element={<Peculio />} />
-        <Route path="importacao" element={<Importacao />} />
-        <Route path="mapas" element={<Mapas />} />
+        <Route path="importacao" element={<Propria>{<Importacao />}</Propria>} />
+        <Route path="mapas" element={<Propria>{<Mapas />}</Propria>} />
         <Route path="mapa-efetivo" element={<MapaEfetivo />} />
-        <Route path="cursos" element={<Cursos />} />
+        <Route path="cursos" element={<Propria>{<Cursos />}</Propria>} />
         <Route path="ferias" element={<Ferias />} />
         <Route path="afastamentos" element={<Afastamentos />} />
-        <Route path="entregas" element={<Entregas />} />
-        <Route path="entregas/:id" element={<Entregas />} />
-        <Route path="certidoes" element={<Certidoes />} />
+        <Route path="entregas" element={<Propria>{<Entregas />}</Propria>} />
+        <Route path="entregas/:id" element={<Propria>{<Entregas />}</Propria>} />
+        <Route path="certidoes" element={<Propria>{<Certidoes />}</Propria>} />
         <Route path="relatorios" element={<Relatorios />} />
-        <Route path="eleicoes" element={<Eleicoes />} />
-        <Route path="elogios" element={<Elogios />} />
-        <Route path="arquivos" element={<Arquivos />} />
-        <Route path="portal-pm" element={<PortalPM />} />
+        <Route path="eleicoes" element={<Propria>{<Eleicoes />}</Propria>} />
+        <Route path="elogios" element={<Propria>{<Elogios />}</Propria>} />
+        <Route path="arquivos" element={<Propria>{<Arquivos />}</Propria>} />
+        <Route path="portal-pm" element={<Propria>{<PortalPM />}</Propria>} />
         <Route path="estatisticas" element={<Estatisticas />} />
-        <Route path="configuracoes" element={pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />} />
-        <Route path="usuarios" element={pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />} />
-        <Route path="unidades" element={pode("unidades") ? <Unidades /> : <Navigate to="/" replace />} />
+        <Route path="configuracoes" element={<Propria>{pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />}</Propria>} />
+        <Route path="usuarios" element={<Propria>{pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />}</Propria>} />
+        <Route path="unidades" element={<Propria>{pode("unidades") ? <Unidades /> : <Navigate to="/" replace />}</Propria>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

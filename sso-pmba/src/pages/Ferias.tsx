@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SeloUnidade } from "@/components/SeloUnidade";
 import { useSearchParams } from "react-router-dom";
 import { CalendarCheck2, CalendarDays, Plus, Trash2 } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
@@ -23,7 +24,8 @@ function mesDaFerias(f: TFerias): number | null {
 }
 
 export default function Ferias() {
-  const { ferias, efetivo, polMap, mp, postos_graduacoes, emitir, opm } = useApp();
+  const { ferias, efetivo, polMap, mp, postos_graduacoes, emitir, opm, somenteLeitura, unidadeDe, visao } = useApp();
+  const organico = visao === "organico";
   const [params, setParams] = useSearchParams();
   const anoAtual = new Date().getFullYear();
   const exercicio = Number(params.get("exercicio")) || (ferias.some((f) => f.exercicio === anoAtual + 1) ? anoAtual + 1 : anoAtual);
@@ -47,6 +49,17 @@ export default function Ferias() {
     });
     return c;
   }, [doExercicio]);
+  // Visão do orgânico: programados de cada mês divididos por unidade
+  const cargaUnidade = useMemo(() => {
+    const c = Array.from({ length: 12 }, () => new Map<string, number>());
+    if (!organico) return c;
+    doExercicio.forEach((f) => {
+      const m = mesDaFerias(f);
+      const u = unidadeDe(polMap.get(f.policial_id)?.opm_id);
+      if (m && u) c[m - 1].set(u, (c[m - 1].get(u) ?? 0) + 1);
+    });
+    return c;
+  }, [doExercicio, organico, unidadeDe, polMap]);
   const limite = Math.max(1, Math.ceil(aprovados.length / 12));
 
   const lista = doExercicio.filter((f) => {
@@ -66,7 +79,8 @@ export default function Ferias() {
       subtitulo: `${prog.length} período(s) programado(s) • ${doExercicio.filter((f) => f.status === "Aguardando Análise").length} aguardando análise • ${semSolicitacao.length} sem solicitação`,
       tabela: {
         colunas: [
-          { key: "n", label: "Nº", largura: 0.45, centro: true }, { key: "posto", label: "Posto/Grad.", largura: 1.2 },
+          { key: "n", label: "Nº", largura: 0.45, centro: true }, ...(organico ? [{ key: "unid", label: "Unidade", largura: 1.1 }] : []),
+          { key: "posto", label: "Posto/Grad.", largura: 1.2 },
           { key: "nome", label: "Nome", largura: 3 }, { key: "mat", label: "Matrícula", largura: 1.1 },
           { key: "mes", label: "Mês", largura: 1 }, { key: "per", label: "Período de gozo", largura: 2 },
           { key: "dias", label: "Dias", largura: 0.55, centro: true }, { key: "parc", label: "Parcel.", largura: 0.9 },
@@ -74,7 +88,7 @@ export default function Ferias() {
         ],
         linhas: prog.map((f, i) => {
           const p = polMap.get(f.policial_id)!;
-          return { n: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula),
+          return { n: String(i + 1), unid: unidadeDe(p.opm_id) ?? "", posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula),
             mes: MESES[parseISO(f.data_inicio)!.getMonth()], per: `${fmtData(f.data_inicio)} a ${fmtData(feriasFim(f))}`, dias: String(f.dias ?? ""),
             parc: f.parcelamento, op: f.opcao_escolhida ? `${f.opcao_escolhida}ª` : "Altern.", bol: f.boletim ?? "", st: statusFerias(f) };
         }),
@@ -97,7 +111,7 @@ export default function Ferias() {
           <Selecao value={exercicio} onChange={(e) => setP("exercicio", e.target.value)} className="!w-32" aria-label="Exercício">
             {exercicios.map((a) => <option key={a} value={a}>Exercício {a}</option>)}
           </Selecao>
-          <Botao variante="secundario" icone={<Plus className="size-4" />} onClick={() => setNova(true)}>Lançar pelo RH</Botao>
+          {!somenteLeitura && <Botao variante="secundario" icone={<Plus className="size-4" />} onClick={() => setNova(true)}>Lançar pelo RH</Botao>}
           <Exportar onExportar={exportar} rotulo="Plano anual" />
         </>} />
 
@@ -112,6 +126,12 @@ export default function Ferias() {
                 <p className="text-xs font-bold text-storm">{m}</p>
                 <p className="text-xl font-bold tabular-nums text-storm-dark">{c.prog}</p>
                 <p className="text-[11px] text-caqui-claro">+{c.ped} pedido(s)</p>
+                {cargaUnidade[i].size > 0 && (
+                  <p className="mt-0.5 text-[10px] leading-tight text-sky-900" data-testid={`mes-unidades-${i + 1}`}>
+                    {[...cargaUnidade[i]].sort((a, b) => b[1] - a[1]).map(([u, n]) => (
+                      <span key={u} className="flex justify-between gap-1"><span className="truncate">{u}</span><b className="tabular-nums">{n}</b></span>))}
+                  </p>
+                )}
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-caqui-100">
                   <div className={cx("h-full rounded-full", nivel > 1.25 ? "bg-red-600" : nivel > 1 ? "bg-amber-500" : "bg-storm-dark")} style={{ width: `${Math.min(100, nivel * 100)}%` }} />
                 </div>
@@ -135,7 +155,7 @@ export default function Ferias() {
                   const st = statusFerias(f);
                   return (
                     <tr key={f.id}>
-                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_guerra ?? p?.nome_completo}
+                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_guerra ?? p?.nome_completo}<SeloUnidade opmId={p?.opm_id} />
                         <span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
                       <td className="whitespace-nowrap">{f.parcelamento}</td>
                       {[0, 1, 2].map((i) => {
@@ -149,8 +169,8 @@ export default function Ferias() {
                       })}
                       <td className="whitespace-nowrap">{f.data_inicio ? <>{fmtData(f.data_inicio)} a {fmtData(feriasFim(f))}<span className="block text-xs text-caqui-claro">{f.dias} dias{f.opcao_escolhida === 0 ? " • alternativa do RH" : ""}</span></> : "—"}</td>
                       <td><Selo>{st}</Selo></td>
-                      <td><Botao variante={f.status === "Aguardando Análise" ? "primario" : "secundario"} className="!px-2.5 !py-1.5 !text-xs" onClick={() => setAnalisando(f)}>
-                        {f.status === "Aguardando Análise" ? "Analisar" : "Editar"}</Botao></td>
+                      <td>{!somenteLeitura && <Botao variante={f.status === "Aguardando Análise" ? "primario" : "secundario"} className="!px-2.5 !py-1.5 !text-xs" onClick={() => setAnalisando(f)}>
+                        {f.status === "Aguardando Análise" ? "Analisar" : "Editar"}</Botao>}</td>
                     </tr>
                   );
                 })}

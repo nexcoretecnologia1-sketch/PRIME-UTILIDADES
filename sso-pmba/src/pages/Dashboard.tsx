@@ -88,7 +88,8 @@ function Tile({ rotulo, valor, total, icone, cor, onClick, sub, atraso }: {
 }
 
 export default function Dashboard() {
-  const { efetivo, mp, status, ferias, afastamentos, tiposMap, polMap, setoresMap, opm, fotoUrl } = useApp();
+  const { efetivo, mp, status, ferias, afastamentos, tiposMap, polMap, setoresMap, opm, fotoUrl, unidadeDe, visao, rotuloVisao } = useApp();
+  const organico = visao === "organico";
   const nav = useNavigate();
   const alertas = useAlertas();
   const cor = useCoresGrafico();
@@ -103,8 +104,11 @@ export default function Dashboard() {
 
   const aprovados = useMemo(() => efetivo.filter((p) => p.situacao_cadastro === "aprovado"), [efetivo]);
   const comStatus = useMemo(() => aprovados.map((p) => ({ p, s: status(p) })), [aprovados, status]);
-  const nome = (p: { posto_id: string | null; nome_guerra: string | null; nome_completo: string }) =>
-    `${mp.get(p.posto_id ?? "")?.sigla ?? ""} ${p.nome_guerra ?? p.nome_completo}`.trim();
+  // na visão do orgânico o nome leva a unidade, ex.: "SD PM SILVA (CIPRv/BRUMADO)"
+  const nome = (p: { posto_id: string | null; nome_guerra: string | null; nome_completo: string; opm_id?: string }) => {
+    const u = unidadeDe(p.opm_id);
+    return `${mp.get(p.posto_id ?? "")?.sigla ?? ""} ${p.nome_guerra ?? p.nome_completo}${u ? ` (${u})` : ""}`.trim();
+  };
 
   const g = useMemo(() => {
     const r = { Prontos: 0, "Férias": 0, Afastados: 0 };
@@ -122,22 +126,30 @@ export default function Dashboard() {
 
   const porPosto = useMemo(() => {
     const m = new Map<string, number>();
-    aprovados.forEach((p) => m.set(p.posto_id ?? "", (m.get(p.posto_id ?? "") ?? 0) + 1));
+    // agrupa pela sigla (na visão do orgânico cada unidade tem seus próprios postos)
+    const peso = new Map<string, number>();
+    aprovados.forEach((p) => {
+      const g = mp.get(p.posto_id ?? "");
+      const k = g?.sigla ?? "";
+      m.set(k, (m.get(k) ?? 0) + 1);
+      if (g) peso.set(k, g.peso);
+    });
     return [...m.entries()]
-      .map(([id, qtd]) => ({ id, sigla: (mp.get(id)?.sigla ?? "Sem posto").replace(" PM", ""), peso: mp.get(id)?.peso ?? 9e9, qtd }))
+      .map(([id, qtd]) => ({ id, sigla: (id || "Sem posto").replace(" PM", ""), peso: peso.get(id) ?? 9e9, qtd }))
       .sort((a, b) => a.peso - b.peso);
   }, [aprovados, mp]);
 
   const porSetor = useMemo(() => {
     const m = new Map<string, { nome: string; total: number; prontos: number }>();
     comStatus.forEach(({ p, s }) => {
-      const k = p.setor_id ?? "";
-      const x = m.get(k) ?? { nome: setoresMap.get(k)?.nome ?? "Sem setor", total: 0, prontos: 0 };
+      // orgânico: prontidão por unidade; própria: por setor (agrupado pelo nome)
+      const k = organico ? (unidadeDe(p.opm_id) ?? "") : (setoresMap.get(p.setor_id ?? "")?.nome ?? "");
+      const x = m.get(k) ?? { nome: k || "Sem setor", total: 0, prontos: 0 };
       x.total += 1; if (grupoStatus(s) === "Prontos") x.prontos += 1;
       m.set(k, x);
     });
     return [...m.entries()].map(([id, x]) => ({ id, ...x })).sort((a, b) => b.total - a.total);
-  }, [comStatus, setoresMap]);
+  }, [comStatus, setoresMap, organico, unidadeDe]);
 
   const feriasMes = useMemo(() => {
     const base = MESES_CURTOS.map((m, i) => ({ mes: m, idx: i + 1, programados: 0, pedidos: 0 }));
@@ -207,7 +219,7 @@ export default function Dashboard() {
           <Medidor pct={prontidao} />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.2em] text-caqui-200">
-              <span className="pulsar size-2 rounded-full bg-emerald-400" /> Painel ao vivo • {opm?.sigla ?? opm?.nome_oficial}
+              <span className="pulsar size-2 rounded-full bg-emerald-400" /> Painel ao vivo • {visao === "propria" ? (opm?.sigla ?? opm?.nome_oficial) : rotuloVisao}
             </p>
             <h1 className="mt-1 text-2xl font-extrabold leading-tight md:text-3xl">{saudacao}! Situação do efetivo agora</h1>
             <p className="mt-1 text-sm text-caqui-100">
@@ -277,7 +289,7 @@ export default function Dashboard() {
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: cor.secundaria }} tickLine={false} axisLine={false} />
                 <Tooltip {...tooltip} formatter={(v) => [v, "Integrantes"]} />
                 <Bar dataKey="qtd" radius={[6, 6, 0, 0]} maxBarSize={44} animationDuration={1200} label={{ position: "top", fontSize: 11, fill: cor.texto, fontWeight: 700 }}>
-                  {porPosto.map((d) => <Cell key={d.id} fill="url(#gpeBarra)" className="cursor-pointer hover:opacity-80" onClick={() => nav(`/peculio?posto=${d.id}`)} />)}
+                  {porPosto.map((d) => <Cell key={d.id} fill="url(#gpeBarra)" className="cursor-pointer hover:opacity-80" onClick={() => nav(`/peculio?posto=${encodeURIComponent(d.id)}`)} />)}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -314,13 +326,13 @@ export default function Dashboard() {
           </ul>
         </Cartao>
 
-        <Cartao titulo="Prontidão por setor" sub="Prontos sobre o efetivo de cada setor" className="surgir">
+        <Cartao titulo={organico ? "Prontidão por unidade" : "Prontidão por setor"} sub={organico ? "Prontos sobre o efetivo de cada unidade do orgânico" : "Prontos sobre o efetivo de cada setor"} className="surgir">
           <ul className="space-y-3">
             {porSetor.slice(0, 8).map((s, i) => {
               const pct = s.total ? Math.round((s.prontos / s.total) * 100) : 0;
               return (
                 <li key={s.id}>
-                  <button onClick={() => s.id && nav(`/peculio?setor=${s.id}`)} className="w-full text-left">
+                  <button onClick={() => s.id && !organico && nav(`/peculio?setor=${encodeURIComponent(s.id)}`)} className="w-full text-left" data-testid={`prontidao-${s.nome}`}>
                     <span className="flex justify-between text-sm"><span className="font-semibold text-storm-dark">{s.nome}</span>
                       <span className="tabular-nums text-storm"><b className="text-storm-dark">{s.prontos}</b>/{s.total} • {pct}%</span></span>
                     <span className="mt-1 block h-2 overflow-hidden rounded-full bg-caqui-100">

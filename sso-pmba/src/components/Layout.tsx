@@ -9,9 +9,9 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   GraduationCap, Sheet, KeyRound, Link2, PieChart,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
-  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal, Network, Undo2,
+  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal, Network, Undo2, Eye,
 } from "lucide-react";
-import { NOME_PERFIL, type Acao } from "@/lib/permissoes";
+import { NOME_PERFIL, pode as podePerfil, type Acao } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
 import { cx, Toasts } from "./ui";
 import { backend, reiniciarDemo } from "@/lib/backend";
@@ -42,6 +42,9 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/usuarios", rotulo: "Usuários e Acessos", icone: UserCog, acao: "usuarios" },
   { to: "/unidades", rotulo: "Unidades", icone: Network, acao: "unidades" },
 ];
+
+/** Telas com visão consolidada do grande comando (as demais são só da própria unidade) */
+export const CONSOLIDADAS = new Set(["/", "/peculio", "/ferias", "/afastamentos", "/mapa-efetivo", "/estatisticas", "/relatorios"]);
 
 export interface Alerta { texto: string; detalhe?: string; to: string; nivel: "alto" | "medio" }
 
@@ -82,8 +85,9 @@ export function useAlertas(): Alerta[] {
 
 export function Layout() {
   const iconeSis = useIconeSistema();
-  const { opm, sessao, toasts, modo, recarregarSessao, pode } = useApp();
-  const menu_ = MENU.filter((m) => !m.acao || pode(m.acao));
+  const { opm, sessao, toasts, modo, recarregarSessao, somenteLeitura } = useApp();
+  // o menu segue o perfil (na visão de consulta as telas só da própria unidade mostram um aviso)
+  const menu_ = MENU.filter((m) => !m.acao || podePerfil(sessao?.perfil, m.acao));
   // o título do grupo fica no primeiro item visível do grupo
   const itens = menu_.map((m) => ({ ...m, grupo: m.grupo ?? (MENU.slice(0, MENU.indexOf(m)).reverse().find((x) => x.grupo)?.grupo) }))
     .map((m, i, arr) => ({ ...m, grupo: i === 0 || arr[i - 1].grupo !== m.grupo ? m.grupo : undefined }));
@@ -115,7 +119,8 @@ export function Layout() {
             className={({ isActive }) => cx("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
               isActive ? "bg-caqui text-white shadow-sm" : "text-caqui-100 hover:bg-storm hover:text-white")}>
             <m.icone className="size-[18px] shrink-0" />
-            {m.rotulo}
+            <span className="flex-1">{m.rotulo}</span>
+            {somenteLeitura && !CONSOLIDADAS.has(m.to) && <span className="text-[9px] font-bold uppercase tracking-wide text-caqui-claro" title="Só da própria unidade">própria</span>}
           </NavLink>
         </div>
       ))}
@@ -154,7 +159,7 @@ export function Layout() {
       <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-caqui-100 bg-white/90 px-4 backdrop-blur">
         <button className="lg:hidden" onClick={() => setMenu(true)} aria-label="Abrir menu"><Menu className="text-storm-dark" /></button>
         <div className="min-w-0 flex-1">
-          {pode("unidades") ? <SeletorUnidade /> : <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>}
+          <SeletorUnidade />
           <p className="truncate text-[11px] text-caqui-claro">{opm?.sistema_nome || SISTEMA_NOME_PADRAO}{opm?.cpr ? ` • ${opm.cpr}` : ""}</p>
         </div>
         {modo === "demo" && (
@@ -202,6 +207,7 @@ export function Layout() {
         </NavLink>
       </header>
 
+      <FaixaConsulta />
       <main className="mx-auto max-w-[1400px] p-4 md:p-6">
         <Outlet />
       </main>
@@ -211,41 +217,79 @@ export function Layout() {
   );
 }
 
-/** Administrador/Desenvolvedor: escolhe em qual unidade do seu alcance está trabalhando */
+/** Seletor único do topo.
+ *  Grande comando: própria (opera) / todo o orgânico / cada subordinada (consulta).
+ *  Administrador/Desenvolvedor operando em outra unidade: troca da unidade de trabalho. */
 function SeletorUnidade() {
-  const { opm, sessao, toast } = useApp();
+  const { opm, sessao, toast, visao, mudarVisao, subordinadas } = useApp();
+  const gestorGeral = sessao?.perfil === "admin" || sessao?.perfil === "desenvolvedor";
   const [lista, setLista] = useState<UnidadeArvore[]>([]);
-  useEffect(() => { backend.unidades().then(setLista).catch(() => setLista([])); }, []);
+  const comando = opm?.tipo === "comando";
+  useEffect(() => { if (gestorGeral && !comando) backend.unidades().then(setLista).catch(() => setLista([])); }, [gestorGeral, comando]);
   const fora = !!sessao?.lotacaoId && sessao.opmId !== sessao.lotacaoId;
-  const trocar = async (id: string) => {
-    try {
-      await backend.definirUnidadeAtiva(id === sessao?.lotacaoId ? null : id);
-      location.assign("/");
-    } catch (e) { toast((e as Error).message, "erro"); }
+  const operar = async (id: string | null) => {
+    try { await backend.definirUnidadeAtiva(id); location.assign("/"); } catch (e) { toast((e as Error).message, "erro"); }
   };
-  if (lista.length < 2 && sessao?.perfil !== "desenvolvedor") return <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>;
+  const botaoDev = sessao?.perfil === "desenvolvedor" && (
+    <button onClick={() => operar(null)} title="Sair desta unidade e voltar ao painel do Desenvolvedor"
+      className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-storm hover:bg-caqui-50 sm:flex">
+      <Undo2 className="size-3.5" /> Painel do Desenvolvedor
+    </button>
+  );
+  const sigla = (u: { sigla: string | null; nome_oficial: string }) => u.sigla || u.nome_oficial;
+
+  if (comando && subordinadas.length) {
+    return (
+      <div className="flex min-w-0 items-center gap-2">
+        <select aria-label="Visão: própria unidade, todo o orgânico ou uma subordinada" value={visao} data-testid="seletor-visao"
+          onChange={(e) => mudarVisao(e.target.value)}
+          className={cx("min-w-0 max-w-full truncate rounded-lg border bg-white py-1 pl-2 pr-7 text-sm font-semibold text-storm-dark",
+            visao === "propria" ? "border-caqui-200" : "border-sky-400 bg-sky-50")}>
+          <option value="propria">{opm ? sigla(opm) : ""} (própria)</option>
+          <option value="organico">Todo o orgânico ({1 + subordinadas.length} unidades)</option>
+          <optgroup label="Unidades subordinadas (consulta)">
+            {subordinadas.map((u) => <option key={u.id} value={u.id}>{sigla(u)}</option>)}
+          </optgroup>
+        </select>
+        {botaoDev}
+      </div>
+    );
+  }
+  if (!gestorGeral || (lista.length < 2 && sessao?.perfil !== "desenvolvedor")) return <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>;
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <select aria-label="Unidade em que você está trabalhando" value={opm?.id ?? ""} onChange={(e) => trocar(e.target.value)}
+      <select aria-label="Unidade em que você está trabalhando" value={opm?.id ?? ""} onChange={(e) => operar(e.target.value === sessao?.lotacaoId ? null : e.target.value)}
         className={cx("min-w-0 max-w-full truncate rounded-lg border bg-white py-1 pl-2 pr-7 text-sm font-semibold text-storm-dark",
           fora ? "border-amber-400 bg-amber-50" : "border-caqui-200")}>
         {emArvore(lista).map((u) => (
           <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}{u.id === sessao?.lotacaoId ? " (lotação)" : ""}</option>
         ))}
       </select>
-      {sessao?.perfil === "desenvolvedor" && (
-        <button onClick={async () => { try { await backend.definirUnidadeAtiva(null); location.assign("/"); } catch (e) { toast((e as Error).message, "erro"); } }}
-          title="Sair desta unidade e voltar ao painel do Desenvolvedor"
-          className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-storm hover:bg-caqui-50 sm:flex">
-          <Undo2 className="size-3.5" /> Painel do Desenvolvedor
-        </button>
-      )}
+      {botaoDev}
       {fora && (
-        <button onClick={() => trocar(sessao!.lotacaoId!)} title="Voltar a trabalhar na sua unidade de lotação"
+        <button onClick={() => operar(null)} title="Voltar a trabalhar na sua unidade de lotação"
           className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50 sm:flex">
           <Undo2 className="size-3.5" /> Voltar à lotação
         </button>
       )}
+    </div>
+  );
+}
+
+/** Faixa da visão de consulta (orgânico ou subordinada) */
+function FaixaConsulta() {
+  const { visao, mudarVisao, rotuloVisao, sessao, modo, toast } = useApp();
+  if (visao === "propria") return null;
+  const operarSub = visao !== "organico" && modo !== "demo" && (sessao?.perfil === "admin" || sessao?.perfil === "desenvolvedor");
+  return (
+    <div className="no-print sticky top-14 z-10 flex flex-wrap items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-900" data-testid="faixa-consulta">
+      <Eye className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1"><strong>Visão de consulta: {rotuloVisao}.</strong> Lançamentos e alterações só na visão própria. Fotos, anexos e documentos ficam com cada unidade.</span>
+      {operarSub && (
+        <button onClick={async () => { try { await backend.definirUnidadeAtiva(visao); location.assign("/"); } catch (e) { toast((e as Error).message, "erro"); } }}
+          className="rounded-lg border border-sky-300 bg-white px-3 py-1 text-xs font-semibold hover:bg-sky-100">Operar nesta unidade</button>
+      )}
+      <button onClick={() => mudarVisao("propria")} className="rounded-lg bg-sky-700 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-800">Voltar à visão própria</button>
     </div>
   );
 }

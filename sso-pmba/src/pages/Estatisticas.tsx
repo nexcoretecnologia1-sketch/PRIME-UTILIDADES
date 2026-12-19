@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SeloUnidade } from "@/components/SeloUnidade";
 import { PieChart, Users, X } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Policial } from "@/lib/types";
@@ -36,7 +37,7 @@ function idade(p: Policial) {
 }
 
 export default function Estatisticas() {
-  const { efetivo, mp, setoresMap, emitir, status } = useApp();
+  const { efetivo, mp, setoresMap, emitir, status, unidadeDe, visao } = useApp();
   const [civis, setCivis] = useState(false);
   const [aberto, setAberto] = useState<{ ind: Indicador; f: Fatia } | null>(null);
   const [editar, setEditar] = useState<Policial | null>(null);
@@ -69,7 +70,8 @@ export default function Estatisticas() {
         { rotulo: "CNH não anexada", lista: habil.filter((p) => !p.doc_cnh_path), detalhe: cnhDet },
       ] },
       { id: "situacao", titulo: "Situação hoje", fatias: agrupar(base, (p) => status(p)) },
-      { id: "posto", titulo: "Posto / graduação", fatias: agrupar(base, (p) => mp.get(p.posto_id ?? "")?.sigla, [...mp.values()].sort((a, b) => a.peso - b.peso).map((x) => x.sigla)) },
+      { id: "posto", titulo: "Posto / graduação", fatias: agrupar(base, (p) => mp.get(p.posto_id ?? "")?.sigla, [...new Set([...mp.values()].sort((a, b) => a.peso - b.peso).map((x) => x.sigla))]) },
+      ...(visao === "organico" ? [{ id: "unidade", titulo: "Unidade", fatias: agrupar(base, (p) => unidadeDe(p.opm_id) ?? undefined) }] : []),
       { id: "setor", titulo: "Setor", fatias: agrupar(base, (p) => setoresMap.get(p.setor_id ?? "")?.nome) },
       { id: "sexo", titulo: "Sexo", fatias: agrupar(base, (p) => (p.sexo === "M" ? "Masculino" : p.sexo === "F" ? "Feminino" : null), ["Masculino", "Feminino"]) },
       { id: "idade", titulo: "Faixa etária", fatias: agrupar(base, faixa, ["Até 24", "25 a 29", "30 a 34", "35 a 39", "40 a 44", "45 a 49", "50 ou mais"], (p) => `${idade(p) ?? "—"} anos`) },
@@ -84,7 +86,7 @@ export default function Estatisticas() {
         { rotulo: "Recebe Substituição", lista: base.filter((p) => p.recebe_substituicao), detalhe: (p) => p.subst_cargo ?? "" },
       ] },
     ];
-  }, [base, mp, setoresMap, status]);
+  }, [base, mp, setoresMap, status, visao, unidadeDe]);
 
   const exportar = (ind: Indicador, f: Fatia | null) => (formato: Formato) => {
     const fatias = f ? [f] : ind.fatias.filter((x) => x.lista.length);
@@ -97,7 +99,7 @@ export default function Estatisticas() {
           { key: "ord", label: "Ord.", largura: 0.5, centro: true }, { key: "posto", label: "Posto/Grad.", largura: 1.2 },
           { key: "nome", label: "Nome", largura: 3.4 }, { key: "mat", label: "Matrícula", largura: 1.2 }, { key: "det", label: "Detalhe", largura: 1.6 },
         ],
-        linhas: f.lista.map((p, i) => ({ ord: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: p.nome_completo, mat: fmtMatricula(p.matricula), det: f.detalhe?.(p) ?? "" })),
+        linhas: f.lista.map((p, i) => ({ ord: String(i + 1), posto: mp.get(p.posto_id ?? "")?.sigla ?? "", nome: `${p.nome_completo}${unidadeDe(p.opm_id) ? ` (${unidadeDe(p.opm_id)})` : ""}`, mat: fmtMatricula(p.matricula), det: f.detalhe?.(p) ?? "" })),
       } : {
         colunas: [{ key: "r", label: ind.titulo, largura: 3 }, { key: "q", label: "Quantidade", largura: 1, centro: true }, { key: "pc", label: "% do efetivo", largura: 1, centro: true }],
         linhas: fatias.map((x) => ({ r: x.rotulo, q: String(x.lista.length), pc: `${base.length ? Math.round((x.lista.length / base.length) * 1000) / 10 : 0}%` })),
@@ -157,7 +159,7 @@ export default function Estatisticas() {
                 <thead><tr><th>Posto/Grad.</th><th>Nome</th><th>Matrícula</th>{aberto.f.detalhe && <th>Detalhe</th>}</tr></thead>
                 <tbody>{aberto.f.lista.map((p) => (
                   <tr key={p.id} className="cursor-pointer hover:bg-caqui-50" onClick={() => setEditar(p)}>
-                    <td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td><td>{p.nome_completo}</td><td>{fmtMatricula(p.matricula)}</td>
+                    <td className="font-semibold">{mp.get(p.posto_id ?? "")?.sigla}</td><td>{p.nome_completo}<SeloUnidade opmId={p.opm_id} /></td><td>{fmtMatricula(p.matricula)}</td>
                     {aberto.f.detalhe && <td className="whitespace-nowrap">{aberto.f.detalhe(p)}</td>}
                   </tr>))}</tbody>
               </table>

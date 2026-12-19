@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { backend } from "@/lib/backend";
 import type {
   Afastamento, DocumentoEmitido, Eleicao, Elogio, InscricaoCurso, EntregaItem, EntregaLote, Ferias, ModeloDocumento, Opm, Policial, PostoGrad,
-  Sessao, Setor, TableName, Tabelas, TipoAfastamento,
+  Sessao, Setor, TableName, Tabelas, TipoAfastamento, UnidadeArvore,
 } from "@/lib/types";
 import { mapaPostos, ordenarEfetivo, type MapaPostos } from "@/lib/hierarquia";
 import { statusEfetivo, type Contexto } from "@/lib/status";
@@ -27,6 +27,12 @@ type Dados = {
 };
 const TABELAS = ["postos_graduacoes", "setores", "tipos_afastamento", "policiais", "ferias", "afastamentos",
   "entregas_lotes", "entregas_itens", "modelos_documentos", "documentos_emitidos", "eleicoes", "elogios", "inscricoes_cursos"] as const;
+
+/** Tabelas que o grande comando lê das subordinadas (o resto é sempre só da própria unidade) */
+const CONSOLIDAVEIS = new Set<TableName>(["postos_graduacoes", "setores", "tipos_afastamento", "policiais", "ferias", "afastamentos"]);
+
+/** "propria" = a unidade em que está (opera); "organico" = ela + subordinadas; ou o id de uma subordinada (consulta) */
+export type Visao = "propria" | "organico" | string;
 
 const VAZIO: Dados = Object.fromEntries(TABELAS.map((t) => [t, []])) as unknown as Dados;
 
@@ -83,8 +89,18 @@ interface Ctx extends Dados {
   emitir: (p: PedidoEmissao) => Promise<string | null>;
   toast: (msg: string, tipo?: Toast["tipo"]) => void;
   toasts: Toast[];
-  /** Permissão do perfil logado (Administrador, Chefe do Setor, Auxiliar) */
+  /** Permissão do perfil logado (falsa para tudo fora da visão própria) */
   pode: (acao: Acao) => boolean;
+  // Visão do grande comando
+  visao: Visao;
+  mudarVisao: (v: Visao) => Promise<void>;
+  /** Unidades subordinadas diretas (vazio se a unidade atual não é grande comando) */
+  subordinadas: UnidadeArvore[];
+  /** Fora da visão própria: só consulta */
+  somenteLeitura: boolean;
+  /** Sigla da unidade de um registro, para o selo na visão do orgânico (null na visão de uma unidade só) */
+  unidadeDe: (opmId: string | null | undefined) => string | null;
+  rotuloVisao: string;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -108,6 +124,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [carregando, setCarregando] = useState(true);
   const [fotos, setFotos] = useState<Record<string, string>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [visao, setVisao] = useState<Visao>("propria");
+  const [unidades, setUnidades] = useState<UnidadeArvore[]>([]);
+  // ids lidos na visão atual (null = própria unidade); ref para o recarregar não ficar com valor antigo
+  const idsVisao = useRef<string[] | null>(null);
 
   const toast = useCallback((msg: string, tipo: Toast["tipo"] = "ok") => {
     const id = Date.now() + Math.random();
@@ -124,14 +144,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const recarregar = useCallback(async (...ts: TableName[]) => {
     const lista = ts.length ? ts : [...TABELAS];
-    const res = await Promise.all(lista.map((t) => backend.listar(t)));
+    const ids = idsVisao.current;
+    const res = await Promise.all(lista.map((t) => (ids && CONSOLIDAVEIS.has(t) ? backend.listarDe(t, ids) : backend.listar(t))));
     setDados((d) => {
       const novo = { ...d } as Record<string, unknown>;
       lista.forEach((t, i) => { novo[t] = res[i]; });
       return novo as Dados;
     });
     const iPol = lista.indexOf("policiais");
-    if (iPol >= 0) resolverFotos(res[iPol] as Policial[]);
+    // fotos só da própria unidade (o comando não vê fotos e anexos das subordinadas)
+    if (iPol >= 0 && !ids) resolverFotos(res[iPol] as Policial[]);
   }, [resolverFotos]);
 
   const recarregarSessao = useCallback(async () => {
@@ -139,11 +161,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const s = await backend.sessao();
       setSessao(s);
+      // ao entrar, sempre a visão própria
+      idsVisao.current = null;
+      setVisao("propria");
       if (s?.opmId && s.ativo && s.perfil && s.perfil !== "pm") {
-        setOpm(await backend.opm());
+        const o = await backend.opm();
+        setOpm(o);
+        setUnidades(o.tipo === "comando" ? await backend.unidades().catch(() => []) : []);
         await recarregar();
       } else {
         setOpm(null);
+        setUnidades([]);
         setDados(VAZIO);
       }
     } catch (e) {
@@ -170,21 +198,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return fotos[f] ?? null;
   }, [fotos]);
 
+  const somenteLeitura = visao !== "propria";
+  const bloquear = useCallback(() => {
+    if (idsVisao.current) throw new Error("Visão de consulta: volte para a visão própria para lançar ou alterar.");
+  }, []);
+
   const salvar = useCallback(async <T extends TableName>(t: T, row: Partial<Tabelas[T]>) => {
+    bloquear();
     const r = await backend.salvar(t, row);
     // atualizações de afastamento/férias mexem no status do Pecúlio (trigger no banco)
     await recarregar(t, ...(t === "afastamentos" || t === "ferias" ? (["policiais"] as TableName[]) : []));
     return r;
-  }, [recarregar]);
+  }, [recarregar, bloquear]);
 
   const excluir = useCallback(async (t: TableName, id: string) => {
+    bloquear();
     await backend.excluir(t, id);
     const dep: Partial<Record<TableName, TableName[]>> = {
       policiais: ["ferias", "afastamentos", "entregas_itens", "inscricoes_cursos"], entregas_lotes: ["entregas_itens"],
       afastamentos: ["policiais"], ferias: ["policiais"],
     };
     await recarregar(t, ...(dep[t] ?? []));
-  }, [recarregar]);
+  }, [recarregar, bloquear]);
 
   const salvarOpm = useCallback(async (patch: Partial<Opm>) => {
     setOpm(await backend.salvarOpm(patch));
@@ -229,11 +264,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [opm, recarregar, toast]);
 
-  const pode = useCallback((a: Acao) => podePerfil(sessao?.ativo ? sessao.perfil : null, a), [sessao]);
+  const pode = useCallback((a: Acao) => !somenteLeitura && podePerfil(sessao?.ativo ? sessao.perfil : null, a), [sessao, somenteLeitura]);
+
+  const subordinadas = useMemo(() => (opm ? unidades.filter((u) => u.parent_id === opm.id) : []), [unidades, opm]);
+  const siglas = useMemo(() => new Map(unidades.map((u) => [u.id, u.sigla || u.nome_oficial])), [unidades]);
+  const mudarVisao = useCallback(async (v: Visao) => {
+    if (!opm) return;
+    idsVisao.current = v === "propria" ? null : v === "organico" ? [opm.id, ...subordinadas.map((u) => u.id)] : [v];
+    setVisao(v);
+    try { await recarregar(...CONSOLIDAVEIS); } catch (e) { toast((e as Error).message, "erro"); }
+  }, [opm, subordinadas, recarregar, toast]);
+  const unidadeDe = useCallback((id: string | null | undefined) => (visao === "organico" && id ? siglas.get(id) ?? "—" : null), [visao, siglas]);
+  const rotuloVisao = visao === "propria" ? `${opm?.sigla || opm?.nome_oficial || ""} (própria)`
+    : visao === "organico" ? `Todo o orgânico (${1 + subordinadas.length} unidades)` : siglas.get(visao) ?? "";
 
   const valor: Ctx = {
     ...dados, modo: backend.modo, sessao, opm, carregando, mp, tiposMap, setoresMap, polMap, efetivo, ctxStatus, status, fotoUrl,
     recarregar, recarregarSessao, salvar, excluir, salvarOpm, emitir, toast, toasts, pode,
+    visao, mudarVisao, subordinadas, somenteLeitura, unidadeDe, rotuloVisao,
   };
   return <AppCtx.Provider value={valor}>{children}</AppCtx.Provider>;
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { SeloUnidade } from "@/components/SeloUnidade";
 import { BellRing, Plus, Stethoscope, Tags, Trash2 } from "lucide-react";
 import { useApp, type Formato } from "@/context/AppData";
 import type { Afastamento, TipoAfastamento } from "@/lib/types";
@@ -8,7 +9,7 @@ import { addDias, diffDias, fmtData, hojeISO, fmtMatricula } from "@/lib/format"
 import { ordenarPor } from "@/lib/hierarquia";
 
 export default function Afastamentos() {
-  const { afastamentos, tipos_afastamento, tiposMap, polMap, mp, postos_graduacoes, emitir } = useApp();
+  const { afastamentos, tipos_afastamento, tiposMap, polMap, mp, postos_graduacoes, emitir, somenteLeitura } = useApp();
   const [filtro, setFiltro] = useState<"vigentes" | "futuros" | "todos">("vigentes");
   const [tipo, setTipo] = useState("");
   const [editando, setEditando] = useState<Partial<Afastamento> | null>(null);
@@ -16,7 +17,7 @@ export default function Afastamentos() {
   const hoje = hojeISO();
 
   const lista = useMemo(() => ordenarPor(afastamentos.filter((a) => {
-    if (tipo && a.tipo_id !== tipo) return false;
+    if (tipo && a.tipo_id !== tipo && tiposMap.get(a.tipo_id)?.nome !== tipo) return false;
     if (filtro === "vigentes") return a.data_inicio <= hoje && a.data_fim >= hoje;
     if (filtro === "futuros") return a.data_inicio > hoje;
     return true;
@@ -48,9 +49,9 @@ export default function Afastamentos() {
     <>
       <Cabecalho titulo="Afastamentos e Situações Funcionais" icone={<Stethoscope />} sub="O status no Pecúlio é atualizado automaticamente no início e no retorno"
         acoes={<>
-          <Botao variante="secundario" icone={<Tags className="size-4" />} onClick={() => setTipos(true)}>Tipos de afastamento</Botao>
+          {!somenteLeitura && <Botao variante="secundario" icone={<Tags className="size-4" />} onClick={() => setTipos(true)}>Tipos de afastamento</Botao>}
           <Exportar onExportar={exportar} />
-          <Botao icone={<Plus className="size-4" />} onClick={() => setEditando({ data_inicio: hoje })}>Novo afastamento</Botao>
+          {!somenteLeitura && <Botao icone={<Plus className="size-4" />} onClick={() => setEditando({ data_inicio: hoje })}>Novo afastamento</Botao>}
         </>} />
 
       {retornando.length > 0 && (
@@ -58,7 +59,7 @@ export default function Afastamentos() {
           <p className="mb-2 flex items-center gap-2 text-sm font-bold text-red-800"><BellRing className="size-4" /> Retornos nos próximos 3 dias</p>
           <ul className="grid gap-1 text-sm text-red-900 sm:grid-cols-2">
             {retornando.map((a) => { const p = polMap.get(a.policial_id); const r = addDias(a.data_fim, 1); const d = diffDias(hoje, r);
-              return <li key={a.id}><strong>{mp.get(p?.posto_id ?? "")?.sigla} {p?.nome_guerra ?? p?.nome_completo}</strong> — {tiposMap.get(a.tipo_id)?.nome}, retorno {fmtData(r)} ({d === 0 ? "hoje" : `em ${d} dia(s)`})</li>; })}
+              return <li key={a.id}><strong>{mp.get(p?.posto_id ?? "")?.sigla} {p?.nome_guerra ?? p?.nome_completo}</strong><SeloUnidade opmId={p?.opm_id} /> — {tiposMap.get(a.tipo_id)?.nome}, retorno {fmtData(r)} ({d === 0 ? "hoje" : `em ${d} dia(s)`})</li>; })}
           </ul>
         </div>
       )}
@@ -71,7 +72,7 @@ export default function Afastamentos() {
             ))}
           </div>
           <Selecao value={tipo} onChange={(e) => setTipo(e.target.value)} className="!w-48 !py-1.5" aria-label="Tipo">
-            <option value="">Todos os tipos</option>{tipos_afastamento.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+            <option value="">Todos os tipos</option>{[...new Set(tipos_afastamento.map((t) => t.nome))].map((n) => <option key={n} value={n}>{n}</option>)}
           </Selecao>
         </>}>
         {lista.length === 0 ? <Vazio icone={<Stethoscope />} titulo="Nenhum afastamento" /> : (
@@ -83,8 +84,8 @@ export default function Afastamentos() {
                   const p = polMap.get(a.policial_id); const t = tiposMap.get(a.tipo_id); const r = addDias(a.data_fim, 1);
                   const vig = a.data_inicio <= hoje && a.data_fim >= hoje; const d = diffDias(hoje, r);
                   return (
-                    <tr key={a.id} className="cursor-pointer" onClick={() => setEditando(a)}>
-                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
+                    <tr key={a.id} className={somenteLeitura ? "" : "cursor-pointer"} onClick={() => { if (!somenteLeitura) setEditando(a); }}>
+                      <td><span className="font-semibold text-storm-dark">{mp.get(p?.posto_id ?? "")?.sigla}</span> {p?.nome_completo}<SeloUnidade opmId={p?.opm_id} /><span className="block text-xs text-caqui-claro">Mat. {fmtMatricula(p?.matricula)}</span></td>
                       <td><span className="flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: t?.cor }} />{t?.nome}</span></td>
                       <td className="whitespace-nowrap">{fmtData(a.data_inicio)} a {fmtData(a.data_fim)}<span className="block text-xs text-caqui-claro">{diffDias(a.data_inicio, a.data_fim) + 1} dias</span></td>
                       <td className="whitespace-nowrap font-semibold">{fmtData(r)}</td>
