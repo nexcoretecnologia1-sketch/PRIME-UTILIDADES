@@ -116,7 +116,6 @@ export default function Unidades() {
         </Cartao>
 
         <div className="space-y-5">
-        {dev && <IconeSistemaCard />}
         <Cartao titulo="Criar unidade" sub="Já nasce vinculada à unidade superior escolhida">
           <form onSubmit={criar} className="space-y-3">
             <Campo rotulo="Nome oficial"><Entrada required value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} placeholder="Ex.: Companhia Independente de Policiamento Rodoviário" /></Campo>
@@ -142,6 +141,7 @@ export default function Unidades() {
             {modo === "demo" && <p className="text-xs text-amber-800">A demonstração tem uma única unidade.</p>}
           </form>
         </Cartao>
+        {dev && <IconeSistemaCard />}
         </div>
       </div>
 
