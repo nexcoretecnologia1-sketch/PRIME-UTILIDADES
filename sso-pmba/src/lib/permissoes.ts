@@ -5,45 +5,51 @@ export type Acao =
   | "operar"       // cadastrar, alterar, aprovar conferências, lançar férias/afastamentos, entregas, emitir documentos
   | "excluir"      // apagar registros
   | "configurar"   // Configurações da OPM, postos/setores, padrão de documentos, portal e Modo TV
-  | "usuarios"     // convidar e remover usuários dos perfis abaixo na hierarquia
+  | "usuarios"     // criar e remover usuários dos perfis abaixo na hierarquia
   | "comando"      // conduzir a eleição do PM Padrão (indicar, abrir, apurar, designar)
-  | "restaurar";   // restaurar backup do arquivo de documentos
+  | "restaurar"    // restaurar backup do arquivo de documentos
+  | "unidades";    // criar unidades e trabalhar nas subordinadas (Administrador e Desenvolvedor)
 
 export type PerfilEquipe = Exclude<Perfil, "pm">;
 
 const MATRIZ: Record<Perfil, Acao[]> = {
-  admin: ["operar", "excluir", "configurar", "usuarios", "comando", "restaurar"],
-  comandante: ["operar", "excluir", "usuarios", "comando"],
-  subcomandante: ["operar", "excluir", "usuarios", "comando"],
+  desenvolvedor: ["operar", "excluir", "configurar", "usuarios", "comando", "restaurar", "unidades"],
+  admin: ["operar", "excluir", "configurar", "usuarios", "comando", "restaurar", "unidades"],
+  comandante: ["operar", "excluir", "comando"],
+  subcomandante: ["operar", "excluir", "comando"],
   chefe: ["operar", "excluir", "usuarios"],
   auxiliar: ["operar"],
   pm: [],
 };
 
-/** Quem cada perfil pode convidar, alterar e remover (igual a public.pode_gerir_perfil). */
+/** Quem cada perfil pode criar, alterar e remover (igual a public.pode_gerir_perfil). */
 export const GERE: Record<Perfil, PerfilEquipe[]> = {
-  admin: ["admin", "comandante", "subcomandante", "chefe", "auxiliar"],
-  comandante: ["chefe", "auxiliar"],
-  subcomandante: ["auxiliar"],
+  desenvolvedor: ["admin", "comandante", "subcomandante", "chefe", "auxiliar"],
+  admin: ["comandante", "subcomandante", "chefe", "auxiliar"],
+  comandante: [],
+  subcomandante: [],
   chefe: ["auxiliar"],
   auxiliar: [],
   pm: [],
 };
 
-/** Perfis com um único titular por unidade. */
-export const UNICOS: PerfilEquipe[] = ["admin", "comandante", "subcomandante", "chefe"];
+/** Perfis com um único titular por unidade (o Administrador admite até 2). */
+export const UNICOS: PerfilEquipe[] = ["comandante", "subcomandante", "chefe"];
+/** Limite de titulares por unidade para perfis não únicos */
+export const LIMITE: Partial<Record<PerfilEquipe, number>> = { admin: 2 };
 
-export const PERFIS: { id: PerfilEquipe; nome: string; descricao: string }[] = [
-  { id: "admin", nome: "Administrador", descricao: "Único. Cria e remove qualquer usuário e cuida das configurações da unidade. Também opera tudo." },
-  { id: "comandante", nome: "Comandante", descricao: "Único. Tem as prerrogativas do Chefe do Setor e cria ou remove o Chefe do Setor." },
-  { id: "subcomandante", nome: "Subcomandante", descricao: "Único. Tem as prerrogativas do Chefe do Setor: opera, exclui e gerencia os Auxiliares." },
-  { id: "chefe", nome: "Chefe do Setor", descricao: "Único. Gerencia e opera o RH, inclusive exclusões, e cria ou remove os Auxiliares." },
+/** Perfis visíveis (o Desenvolvedor não aparece em listas). */
+export const PERFIS: { id: Exclude<PerfilEquipe, "desenvolvedor">; nome: string; descricao: string }[] = [
+  { id: "admin", nome: "Administrador", descricao: "Até 2 por grande comando. Cria unidades e usuários, configura e opera em todas as unidades do seu grande comando." },
+  { id: "comandante", nome: "Comandante", descricao: "Único. Opera e acompanha a unidade; no grande comando, vê o consolidado das subordinadas." },
+  { id: "subcomandante", nome: "Subcomandante", descricao: "Único. Mesmas prerrogativas do Comandante." },
+  { id: "chefe", nome: "Chefe da Seção", descricao: "Único. Gerencia e opera o RH, inclusive exclusões, e cria ou remove os Auxiliares." },
   { id: "auxiliar", nome: "Auxiliar", descricao: "Opera o dia a dia: cadastra, altera, confere, lança e emite. Não exclui registros." },
 ];
 
 export const NOME_PERFIL: Record<Perfil, string> = {
-  admin: "Administrador", comandante: "Comandante", subcomandante: "Subcomandante",
-  chefe: "Chefe do Setor", auxiliar: "Auxiliar", pm: "Policial",
+  desenvolvedor: "Desenvolvedor", admin: "Administrador", comandante: "Comandante", subcomandante: "Subcomandante",
+  chefe: "Chefe da Seção", auxiliar: "Auxiliar", pm: "Policial",
 };
 
 export function pode(perfil: Perfil | null | undefined, acao: Acao): boolean {

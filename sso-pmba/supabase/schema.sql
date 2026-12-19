@@ -1705,3 +1705,206 @@ begin
   end if;
   return v_id;
 end $$;
+
+-- =====================================================================
+-- Perfis: Desenvolvedor (oculto, até 2), Administrador (até 2 por unidade),
+-- unidade ativa, criação de unidades pelo sistema (sem autocadastro)
+-- =====================================================================
+-- =====================================================================
+-- Perfis e unidades (Fase 1): Desenvolvedor oculto, Administrador do grande comando,
+-- unidade ativa, criação de unidades pelo sistema e fim do autocadastro.
+-- =====================================================================
+alter table public.usuarios drop constraint if exists usuarios_perfil_check;
+alter table public.usuarios add constraint usuarios_perfil_check
+  check (perfil in ('desenvolvedor','admin','comandante','subcomandante','chefe','auxiliar','pm'));
+-- Unidade em que o Administrador/Desenvolvedor está trabalhando (nula = a própria lotação)
+alter table public.usuarios add column if not exists opm_ativa uuid references public.opm(id) on delete set null;
+
+create or replace function public.opm_lotacao() returns uuid
+language sql stable security definer set search_path = public as $$
+  select opm_id from public.usuarios where id = auth.uid()
+$$;
+
+-- Unidade de trabalho: todas as regras de acesso e funções usam esta
+create or replace function public.current_opm_id() returns uuid
+language sql stable security definer set search_path = public, extensions as $$
+  select coalesce(opm_ativa, opm_id) from public.usuarios where id = auth.uid()
+$$;
+
+create or replace function public.is_dev() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil = 'desenvolvedor')
+$$;
+create or replace function public.is_gestor() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo
+                and perfil in ('desenvolvedor','admin','comandante','subcomandante','chefe','auxiliar'))
+$$;
+create or replace function public.pode_excluir() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo
+                and perfil in ('desenvolvedor','admin','comandante','subcomandante','chefe'))
+$$;
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo and perfil in ('desenvolvedor','admin'))
+$$;
+create or replace function public.is_comando() returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select exists(select 1 from public.usuarios where id = auth.uid() and ativo
+                and perfil in ('desenvolvedor','admin','comandante','subcomandante'))
+$$;
+
+-- Quem cria quem: Desenvolvedor -> Administrador e abaixo; Administrador -> Comandante, Subcomandante, Chefe e Auxiliar;
+-- Chefe de Seção -> Auxiliar. Comandante e Subcomandante não cadastram usuários. Ninguém cria Desenvolvedor pelo sistema.
+create or replace function public.pode_gerir_perfil(p_alvo text) returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select case public.perfil_atual()
+    when 'desenvolvedor' then p_alvo in ('admin','comandante','subcomandante','chefe','auxiliar')
+    when 'admin'         then p_alvo in ('comandante','subcomandante','chefe','auxiliar')
+    when 'chefe'         then p_alvo = 'auxiliar'
+    else false end
+$$;
+
+-- Unidades visíveis: a lotação e todas as subordinadas (Desenvolvedor: todas)
+create or replace function public.opms_visiveis() returns uuid[]
+language sql stable security definer set search_path = public as $$
+  select case when public.is_dev() then (select coalesce(array_agg(id), '{}') from public.opm)
+  else (with recursive t as (
+          select public.opm_lotacao() as id
+          union select o.id from public.opm o join t on o.parent_id = t.id)
+        select coalesce(array_agg(id), '{}') from t where id is not null) end
+$$;
+
+-- Limites: até 2 Desenvolvedores no sistema; até 2 Administradores por unidade;
+-- Comandante, Subcomandante e Chefe de Seção: 1 por unidade.
+create or replace function public.t_perfil_unico() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_nome text;
+begin
+  if tg_table_name = 'usuarios' and new.perfil = 'desenvolvedor' then
+    if (select count(*) from public.usuarios where perfil = 'desenvolvedor' and id <> new.id) >= 2 then
+      raise exception 'O sistema já tem 2 Desenvolvedores.' using errcode = 'P0001';
+    end if;
+    return new;
+  end if;
+  if tg_table_name = 'usuarios' and new.perfil = 'admin' then
+    if (select count(*) from public.usuarios where opm_id = new.opm_id and perfil = 'admin' and id <> new.id) >= 2 then
+      raise exception 'Esta unidade já tem 2 Administradores.' using errcode = 'P0001';
+    end if;
+    return new;
+  end if;
+  if new.perfil not in ('comandante','subcomandante','chefe') then return new; end if;
+  v_nome := case new.perfil when 'comandante' then 'Comandante' when 'subcomandante' then 'Subcomandante' else 'Chefe de Seção' end;
+  if tg_table_name = 'usuarios' then
+    if exists(select 1 from public.usuarios where opm_id = new.opm_id and perfil = new.perfil and id <> new.id)
+       or exists(select 1 from public.usuarios_convites where opm_id = new.opm_id and perfil = new.perfil and email <> coalesce(lower(new.email), '')) then
+      raise exception 'Esta unidade já tem um %. Remova o atual antes de designar outro.', v_nome using errcode = 'P0001';
+    end if;
+  else
+    if exists(select 1 from public.usuarios where opm_id = new.opm_id and perfil = new.perfil)
+       or exists(select 1 from public.usuarios_convites where opm_id = new.opm_id and perfil = new.perfil and id <> new.id) then
+      raise exception 'Esta unidade já tem um % (ou convite pendente). Remova o atual antes de designar outro.', v_nome using errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Proteções: usuário não troca de lotação; unidade ativa só pela função; o sistema mantém um Desenvolvedor ativo;
+-- ninguém vira Desenvolvedor pelo sistema.
+create or replace function public.t_usuarios_guarda() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if tg_op = 'UPDATE' and new.opm_id is distinct from old.opm_id then
+    raise exception 'Não é permitido mover o usuário para outra unidade';
+  end if;
+  if tg_op = 'UPDATE' and new.opm_ativa is distinct from old.opm_ativa
+     and auth.uid() is not null and coalesce(current_setting('gpe.unidade_ativa', true), '') <> 'on' then
+    raise exception 'A unidade de trabalho é trocada pelo seletor de unidade.';
+  end if;
+  if auth.uid() is not null and tg_op in ('INSERT','UPDATE') and new.perfil = 'desenvolvedor'
+     and (tg_op = 'INSERT' or old.perfil <> 'desenvolvedor') then
+    raise exception 'Perfil reservado.';
+  end if;
+  if old.perfil = 'desenvolvedor' and old.ativo
+     and (tg_op = 'DELETE' or new.perfil <> 'desenvolvedor' or not new.ativo)
+     and not exists(select 1 from public.usuarios where perfil = 'desenvolvedor' and ativo and id <> old.id) then
+    raise exception 'O sistema precisa de pelo menos um Desenvolvedor ativo.';
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists t_usuarios_guarda on public.usuarios;
+create trigger t_usuarios_guarda before insert or update or delete on public.usuarios
+  for each row execute function public.t_usuarios_guarda();
+
+-- Desenvolvedor fica oculto nas listas de usuários
+drop policy if exists usu_select on public.usuarios;
+create policy usu_select on public.usuarios for select to authenticated
+  using (opm_id = public.current_opm_id() and (perfil <> 'desenvolvedor' or public.is_dev() or id = auth.uid()));
+
+-- Troca da unidade de trabalho (Administrador: lotação e subordinadas; Desenvolvedor: qualquer uma)
+create or replace function public.definir_unidade_ativa(p_opm uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_lot uuid := public.opm_lotacao();
+begin
+  if not public.is_admin() then raise exception 'Somente o Administrador troca de unidade.'; end if;
+  if p_opm is not null and p_opm <> v_lot and not (p_opm = any(public.opms_visiveis())) then
+    raise exception 'Unidade fora do seu alcance.';
+  end if;
+  perform set_config('gpe.unidade_ativa', 'on', true);
+  update public.usuarios set opm_ativa = case when p_opm = v_lot then null else p_opm end where id = auth.uid();
+  return coalesce(p_opm, v_lot);
+end $$;
+
+-- Criação de unidade já vinculada (Administrador: abaixo da sua árvore; grande comando sem superior: só Desenvolvedor)
+create or replace function public.criar_unidade(p_nome text, p_sigla text, p_tipo text, p_parent uuid) returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid;
+begin
+  if not public.is_admin() then raise exception 'Somente o Administrador cria unidades.'; end if;
+  if coalesce(trim(p_nome), '') = '' then raise exception 'Informe o nome oficial da unidade.'; end if;
+  if p_tipo not in ('comando','unidade','subunidade') then raise exception 'Tipo de unidade inválido.'; end if;
+  if p_parent is null and not public.is_dev() then raise exception 'Escolha a unidade superior.'; end if;
+  if p_parent is not null and not (p_parent = any(public.opms_visiveis())) then raise exception 'Unidade superior fora do seu alcance.'; end if;
+  insert into public.opm (nome_oficial, sigla, tipo, parent_id) values (upper(trim(p_nome)), nullif(upper(trim(p_sigla)), ''), p_tipo, p_parent)
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- Mover unidade de um grande comando para outro (somente Desenvolvedor)
+create or replace function public.mover_unidade(p_id uuid, p_parent uuid, p_tipo text default null) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not public.is_dev() then raise exception 'Somente o Desenvolvedor move unidades.'; end if;
+  perform set_config('gpe.vinculo', 'on', true);
+  update public.opm set parent_id = p_parent, tipo = coalesce(p_tipo, tipo) where id = p_id;
+  -- quem trabalhava nela a partir de outra árvore volta para a própria lotação
+  perform set_config('gpe.unidade_ativa', 'on', true);
+  update public.usuarios u set opm_ativa = null
+   where u.opm_ativa = p_id and u.perfil <> 'desenvolvedor';
+end $$;
+
+-- Autocadastro desativado: unidades e usuários são criados pelo sistema
+create or replace function public.criar_opm_inicial(p_nome text, p_sigla text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+begin
+  raise exception 'O cadastro de unidades é feito pelo Administrador dentro do sistema.';
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['opm_lotacao()','is_dev()','definir_unidade_ativa(uuid)','criar_unidade(text,text,text,uuid)',
+    'mover_unidade(uuid,uuid,text)','criar_opm_inicial(text,text)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+
+-- Administrador deixa de ser único (até 2, controlado por t_perfil_unico)
+drop index if exists public.usuarios_perfil_unico;
+create unique index if not exists usuarios_perfil_unico
+  on public.usuarios (opm_id, perfil) where perfil in ('comandante','subcomandante','chefe');
+
+-- Cada usuário sempre lê a própria linha (mesmo trabalhando em outra unidade ativa)
+drop policy if exists usu_select on public.usuarios;
+create policy usu_select on public.usuarios for select to authenticated
+  using (id = auth.uid() or (opm_id = public.current_opm_id() and (perfil <> 'desenvolvedor' or public.is_dev())));

@@ -4,13 +4,14 @@ import { Copy, KeyRound, ShieldCheck, Trash2, UserCog, UserPlus, UserX } from "l
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import type { Convite, Perfil, Usuario } from "@/lib/types";
-import { GERE, NOME_PERFIL, PERFIS, UNICOS, podeGerir, type PerfilEquipe } from "@/lib/permissoes";
+import { GERE, LIMITE, NOME_PERFIL, PERFIS, UNICOS, podeGerir, type PerfilEquipe } from "@/lib/permissoes";
 import { Botao, Cabecalho, Campo, Cartao, Chave, Entrada, Modal, Selecao, Selo, Vazio, confirmar } from "@/components/ui";
 import { fmtData } from "@/lib/format";
 import { SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
-type PerfilConvite = Exclude<PerfilEquipe, "admin">;
+type PerfilConvite = Exclude<PerfilEquipe, "desenvolvedor">;
 const COR: Record<PerfilEquipe, string> = {
+  desenvolvedor: "bg-black text-white ring-black",
   admin: "bg-storm-dark text-white ring-storm-dark",
   comandante: "bg-storm text-white ring-storm",
   subcomandante: "bg-storm text-white ring-storm",
@@ -24,9 +25,13 @@ export default function Usuarios() {
   const [convites, setConvites] = useState<Convite[]>([]);
   const [novo, setNovo] = useState<{ email: string; nome: string; perfil: PerfilConvite }>({ email: "", nome: "", perfil: "auxiliar" });
   const meu = sessao?.perfil ?? null;
-  const ocupado = (p: Perfil) => UNICOS.includes(p as PerfilEquipe) && (usuarios.some((u) => u.perfil === p) || convites.some((c) => c.perfil === p));
+  const ocupado = (p: Perfil) => {
+    const lim = LIMITE[p as PerfilEquipe];
+    if (lim) return usuarios.filter((u) => u.perfil === p).length >= lim;
+    return UNICOS.includes(p as PerfilEquipe) && (usuarios.some((u) => u.perfil === p) || convites.some((c) => c.perfil === p));
+  };
   const titular = (p: Perfil) => usuarios.find((u) => u.perfil === p) ?? convites.find((c) => c.perfil === p);
-  const convidaveis = (meu ? GERE[meu] : []).filter((p): p is PerfilConvite => p !== "admin" && !ocupado(p));
+  const convidaveis = (meu ? GERE[meu] : []).filter((p): p is PerfilConvite => p !== "desenvolvedor" && !ocupado(p));
   useEffect(() => {
     if (convidaveis.length && !convidaveis.includes(novo.perfil)) setNovo((n) => ({ ...n, perfil: convidaveis[convidaveis.length - 1] }));
   }, [convidaveis.join(), novo.perfil]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,13 +76,11 @@ export default function Usuarios() {
   const link = urlPublica();
   const msgCredencial = (c: NonNullable<typeof credencial>) =>
     `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\n${c.nova ? `Seu acesso foi criado como *${NOME_PERFIL[c.perfil]}*.` : "Sua senha foi redefinida."}\n\nEndereço: ${link}\nE-mail: *${c.email}*\nSenha provisória: *${c.senha}*\n\nNo primeiro acesso o sistema pede para você criar a sua senha pessoal.`;
-  const msgConvite = (c: Convite) =>
-    `*${opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO} — ${opm?.sigla ?? opm?.nome_oficial ?? ""}*\n\nVocê foi cadastrado(a) como *${NOME_PERFIL[c.perfil]}* no sistema da P1.\n\n1. Acesse ${link}\n2. Clique em "Criar conta" e use o e-mail *${c.email}*\n3. Confirme o e-mail recebido e entre.\n\nO acesso à unidade é liberado automaticamente.`;
 
 
   return (
     <>
-      <Cabecalho titulo="Usuários e Acessos" icone={<UserCog />} sub="Administrador cria e remove qualquer usuário • Comandante cria e remove o Chefe do Setor • Chefe do Setor (e Comando) cria e remove Auxiliares" />
+      <Cabecalho titulo="Usuários e Acessos" icone={<UserCog />} sub={`${opm?.sigla || opm?.nome_oficial || ""} • Administrador cria Comandante, Subcomandante, Chefe da Seção e Auxiliares • Chefe da Seção cria os Auxiliares`} />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {PERFIS.map((p) => {
@@ -88,7 +91,7 @@ export default function Usuarios() {
                 <Selo cor={COR[p.id]}>{p.nome}</Selo>
                 {unico
                   ? <span className={`text-xs font-bold ${t ? "text-emerald-700" : "text-amber-700"}`}>{t ? ("ativo" in t ? "Ocupado" : "Convidado") : "Vago"}</span>
-                  : <span className="text-2xl font-extrabold text-storm-dark">{usuarios.filter((u) => u.perfil === p.id && u.ativo).length}</span>}
+                  : <span className="text-2xl font-extrabold text-storm-dark">{usuarios.filter((u) => u.perfil === p.id && u.ativo).length}{LIMITE[p.id] ? <span className="text-sm font-semibold text-caqui-claro">/{LIMITE[p.id]}</span> : null}</span>}
               </div>
               {unico && <p className="mt-2 truncate text-sm font-semibold text-storm-dark">{t ? (t.nome || t.email) : "—"}</p>}
               <p className="mt-2 text-xs leading-relaxed text-storm">{p.descricao}</p>
@@ -115,23 +118,23 @@ export default function Usuarios() {
                       <p className="truncate text-xs text-storm">{u.email}{u.created_at ? ` • desde ${fmtData(u.created_at.slice(0, 10))}` : ""}</p>
                       {u.trocar_senha && <Selo className="mt-1" cor="bg-amber-50 text-amber-800 ring-amber-200">Aguardando 1º acesso</Selo>}
                     </div>
-                    {gere && u.perfil !== "admin" ? (
+                    {gere ? (
                       <Selecao aria-label={`Perfil de ${u.nome ?? u.email}`} className="!w-44" value={u.perfil}
                         onChange={(e) => acao(() => backend.alterarUsuario(u.id, { perfil: e.target.value as PerfilEquipe }), "Perfil alterado.")}>
                         {opcoes.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
                       </Selecao>
                     ) : <Selo cor={COR[u.perfil as PerfilEquipe] ?? COR.auxiliar}>{NOME_PERFIL[u.perfil]}</Selo>}
-                    <div className={!gere || u.perfil === "admin" ? "pointer-events-none opacity-50" : ""}>
+                    <div className={!gere ? "pointer-events-none opacity-50" : ""}>
                       <Chave rotulo={u.ativo ? "Ativo" : "Desativado"} marcado={u.ativo}
                         onChange={(v) => acao(() => backend.alterarUsuario(u.id, { ativo: v }), v ? "Acesso reativado." : "Acesso desativado.")} />
                     </div>
-                    {gere && u.perfil !== "admin" && (
+                    {gere && (
                       <button className="rounded-lg p-2 text-storm hover:bg-caqui-50" title="Gerar nova senha provisória" aria-label={`Nova senha para ${u.nome ?? u.email}`}
                         onClick={() => novaSenha(u)}>
                         <KeyRound className="size-4" />
                       </button>
                     )}
-                    {gere && u.perfil !== "admin" && (
+                    {gere && (
                       <button className="rounded-lg p-2 text-red-700 hover:bg-red-50" aria-label={`Remover ${u.nome ?? u.email}`}
                         onClick={() => { if (confirmar(`Remover o acesso de ${u.nome ?? u.email}? A conta deixa de entrar nesta unidade.`)) acao(() => backend.removerUsuario(u.id), "Acesso removido."); }}>
                         <Trash2 className="size-4" />
@@ -144,7 +147,7 @@ export default function Usuarios() {
           )}
           <p className="mt-3 flex items-start gap-2 rounded-lg bg-fundo p-3 text-xs text-storm">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-caqui" />
-            As permissões valem no banco de dados (RLS), não só na tela: cada perfil só cria, altera ou remove os perfis abaixo dele, e Administrador, Comandante, Subcomandante e Chefe do Setor são únicos na unidade.
+            As permissões valem no banco de dados (RLS), não só na tela: cada perfil só cria, altera ou remove os perfis abaixo dele; Comandante, Subcomandante e Chefe da Seção são únicos na unidade e o Administrador admite até 2.
             Desativar bloqueia o acesso na hora, sem apagar o histórico do usuário.
           </p>
         </Cartao>
@@ -167,7 +170,7 @@ export default function Usuarios() {
             {modo === "demo" && <p className="mt-3 text-xs text-amber-800">Na demonstração a senha é ilustrativa: o login usa só o e-mail.</p>}
           </Cartao>
 
-          {convites.length > 0 && <Cartao titulo="Convites pendentes" sub="Modelo antigo: a pessoa cria a própria conta">
+          {convites.length > 0 && <Cartao titulo="Convites antigos" sub="Não funcionam mais (o autocadastro foi desligado): cancele e crie o usuário ao lado">
             {convites.length === 0 ? <p className="text-sm text-caqui-claro">Nenhum convite pendente.</p> : (
               <ul className="divide-y divide-caqui-100">
                 {convites.map((c) => (
@@ -176,10 +179,6 @@ export default function Usuarios() {
                       <p className="truncate text-sm font-medium text-storm-dark">{c.nome || c.email}</p>
                       <p className="truncate text-xs text-storm">{c.nome ? `${c.email} • ` : ""}{NOME_PERFIL[c.perfil]}</p>
                     </div>
-                    <button className="rounded-lg p-2 text-storm hover:bg-caqui-50" aria-label={`Copiar mensagem de convite para ${c.email}`}
-                      onClick={async () => { await navigator.clipboard.writeText(msgConvite(c)); toast("Mensagem copiada. Cole no WhatsApp ou e-mail."); }}>
-                      <Copy className="size-4" />
-                    </button>
                     {podeGerir(meu, c.perfil) && <button className="rounded-lg p-2 text-red-700 hover:bg-red-50" aria-label={`Cancelar convite de ${c.email}`}
                       onClick={() => acao(() => backend.removerConvite(c.id), "Convite cancelado.")}>
                       <UserX className="size-4" />

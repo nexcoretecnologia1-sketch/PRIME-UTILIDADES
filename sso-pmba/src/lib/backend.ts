@@ -2,23 +2,23 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Apuracao, Carimbo, Convite, DocumentoEmitido, Eleicao, EleicaoPublica, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
-  ResultadoAssinatura, ResultadoEncerramento, Sessao, TableName, Tabelas, TvPainel, Usuario,
+  ResultadoAssinatura, ResultadoEncerramento, Sessao, TableName, Tabelas, TvPainel, UnidadeArvore, Usuario,
 } from "./types";
 import { idbGravar, idbLer } from "./idb";
 import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
 import { addDias, hojeISO, soDigitos, uid } from "./format";
 import { lerArquivo } from "./imagem";
-import { DOMINIO_OFICIAL } from "./marca";
 import { feriasFim, statusEfetivo, statusFerias } from "./status";
-import { NOME_PERFIL, UNICOS, pode, podeGerir, type PerfilEquipe } from "./permissoes";
+import { LIMITE, NOME_PERFIL, UNICOS, pode, podeGerir, type PerfilEquipe } from "./permissoes";
+
+/** Dados para criar um usuário da equipe (o Desenvolvedor nunca é criado pela tela) */
+export type NovoUsuario = { email: string; nome: string | null; perfil: Exclude<Perfil, "pm" | "desenvolvedor"> };
 
 export interface Backend {
   modo: "supabase" | "demo";
   sessao(): Promise<Sessao | null>;
   entrar(email: string, senha: string): Promise<void>;
-  cadastrar(email: string, senha: string): Promise<void>;
   sair(): Promise<void>;
-  criarOpmInicial(nome: string, sigla: string): Promise<void>;
   opm(): Promise<Opm>;
   salvarOpm(patch: Partial<Opm>): Promise<Opm>;
   listar<T extends TableName>(t: T): Promise<Tabelas[T][]>;
@@ -42,10 +42,17 @@ export interface Backend {
   portalAssinar(token: string, matricula: string, cpf: string, itemId: string, pin: string): Promise<ResultadoAssinatura>;
   // Usuários e acessos (Administrador)
   listarUsuarios(): Promise<{ usuarios: Usuario[]; convites: Convite[] }>;
+  // Unidades (árvore do grande comando)
+  unidades(): Promise<UnidadeArvore[]>;
+  /** Administrador/Desenvolvedor: passa a trabalhar em outra unidade do seu alcance (null = lotação) */
+  definirUnidadeAtiva(id: string | null): Promise<void>;
+  criarUnidade(nome: string, sigla: string, tipo: UnidadeArvore["tipo"], superiorId: string | null): Promise<string>;
+  /** Somente Desenvolvedor */
+  moverUnidade(id: string, superiorId: string | null, tipo: UnidadeArvore["tipo"]): Promise<void>;
   convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<void>;
   removerConvite(id: string): Promise<void>;
   /** Cria o usuário já confirmado, com senha provisória (trocada no 1º acesso) */
-  criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<{ email: string; senha: string }>;
+  criarUsuario(c: NovoUsuario): Promise<{ email: string; senha: string }>;
   /** Gera nova senha provisória para um usuário da equipe */
   redefinirSenha(id: string): Promise<{ email: string; senha: string }>;
   /** O próprio usuário define a senha definitiva */
@@ -93,15 +100,15 @@ class SupabaseBackend implements Backend {
     const { data } = await this.sb.auth.getSession();
     const u = data.session?.user;
     if (!u) return null;
-    const ler = () => this.sb.from("usuarios").select("opm_id, perfil, nome, ativo, trocar_senha").eq("id", u.id).maybeSingle();
+    const ler = () => this.sb.from("usuarios").select("opm_id, opm_ativa, perfil, nome, ativo, trocar_senha").eq("id", u.id).maybeSingle();
     let { data: perfil } = await ler();
     if (!perfil) {
       // convidado pelo Administrador? vincula automaticamente à OPM do convite
       const { data: opmConvite } = await this.sb.rpc("aceitar_convite");
       if (opmConvite) ({ data: perfil } = await ler());
     }
-    this.opmId = perfil?.opm_id ?? null;
-    return { userId: u.id, email: u.email ?? "", nome: perfil?.nome ?? null, opmId: this.opmId,
+    this.opmId = perfil?.opm_ativa ?? perfil?.opm_id ?? null;
+    return { userId: u.id, email: u.email ?? "", nome: perfil?.nome ?? null, opmId: this.opmId, lotacaoId: perfil?.opm_id ?? null,
       perfil: (perfil?.perfil as Perfil) ?? null, ativo: perfil?.ativo ?? true, trocarSenha: !!perfil?.trocar_senha };
   }
   private async funcaoUsuario(corpo: Record<string, unknown>) {
@@ -114,7 +121,7 @@ class SupabaseBackend implements Backend {
     if (data?.erro) throw new Error(data.erro);
     return data as { email: string; senha: string };
   }
-  async criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) { return this.funcaoUsuario({ acao: "criar", ...c }); }
+  async criarUsuario(c: NovoUsuario) { return this.funcaoUsuario({ acao: "criar", ...c }); }
   async redefinirSenha(id: string) { return this.funcaoUsuario({ acao: "redefinir", id }); }
   async definirSenha(nova: string) {
     const { error } = await this.sb.auth.updateUser({ password: nova });
@@ -126,15 +133,7 @@ class SupabaseBackend implements Backend {
     const { error } = await this.sb.auth.signInWithPassword({ email, password: senha });
     if (error) throw new Error(error.message === "Invalid login credentials" ? "E-mail ou senha inválidos" : error.message);
   }
-  async cadastrar(email: string, senha: string) {
-    const { error } = await this.sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: `${DOMINIO_OFICIAL}/` } });
-    if (error) throw error;
-  }
   async sair() { await this.sb.auth.signOut(); }
-  async criarOpmInicial(nome: string, sigla: string) {
-    const { error } = await this.sb.rpc("criar_opm_inicial", { p_nome: nome, p_sigla: sigla });
-    if (error) throw error;
-  }
   async opm() {
     const { data, error } = await this.sb.from("opm").select("*").single();
     if (error) throw error;
@@ -250,9 +249,27 @@ class SupabaseBackend implements Backend {
     if (error) return { erro: error.message };
     return data as ResultadoAssinatura;
   }
+  async unidades() {
+    const { data, error } = await this.sb.rpc("opms_arvore");
+    if (error) throw traduzErro(error);
+    return (data as UnidadeArvore[]) ?? [];
+  }
+  async definirUnidadeAtiva(id: string | null) {
+    const { error } = await this.sb.rpc("definir_unidade_ativa", { p_opm: id });
+    if (error) throw traduzErro(error);
+  }
+  async criarUnidade(nome: string, sigla: string, tipo: UnidadeArvore["tipo"], superiorId: string | null) {
+    const { data, error } = await this.sb.rpc("criar_unidade", { p_nome: nome, p_sigla: sigla, p_tipo: tipo, p_parent: superiorId });
+    if (error) throw traduzErro(error);
+    return data as string;
+  }
+  async moverUnidade(id: string, superiorId: string | null, tipo: UnidadeArvore["tipo"]) {
+    const { error } = await this.sb.rpc("mover_unidade", { p_id: id, p_parent: superiorId, p_tipo: tipo });
+    if (error) throw traduzErro(error);
+  }
   async listarUsuarios() {
     const [u, c] = await Promise.all([
-      this.sb.from("usuarios").select("id, opm_id, nome, email, perfil, ativo, created_at").neq("perfil", "pm").order("created_at"),
+      this.sb.from("usuarios").select("id, opm_id, nome, email, perfil, ativo, created_at").eq("opm_id", this.opmId!).neq("perfil", "pm").order("created_at"),
       this.sb.from("usuarios_convites").select("*").order("created_at"),
     ]);
     if (u.error) throw traduzErro(u.error);
@@ -403,7 +420,7 @@ class DemoBackend implements Backend {
     await this.pronto;
     const id = sessionStorage.getItem("sso-demo-sessao");
     const u = this.db.usuarios.find((x) => x.id === id);
-    return u ? { userId: u.id, email: u.email ?? "", nome: u.nome, opmId: this.db.opm.id, perfil: u.perfil, ativo: u.ativo, trocarSenha: !!u.trocar_senha } : null;
+    return u ? { userId: u.id, email: u.email ?? "", nome: u.nome, opmId: this.db.opm.id, lotacaoId: this.db.opm.id, perfil: u.perfil, ativo: u.ativo, trocarSenha: !!u.trocar_senha } : null;
   }
   /** Na demonstração o e-mail escolhe o usuário fictício (Administrador, Chefe ou Auxiliar). */
   async entrar(email: string) {
@@ -411,12 +428,10 @@ class DemoBackend implements Backend {
     if (!u.ativo) throw new Error("Acesso desativado pelo Administrador.");
     sessionStorage.setItem("sso-demo-sessao", u.id);
   }
-  async cadastrar(email: string) { await this.entrar(email); }
   async sair() { sessionStorage.removeItem("sso-demo-sessao"); }
-  async criarOpmInicial() {}
   async opm() { return structuredClone(this.db.opm); }
   async salvarOpm(patch: Partial<Opm>) {
-    if (this.perfilAtual() !== "admin") throw new Error("Apenas o Administrador altera as configurações da OPM.");
+    if (!pode(this.perfilAtual(), "configurar")) throw new Error("Apenas o Administrador altera as configurações da OPM.");
     this.db.opm = { ...this.db.opm, ...patch, id: this.db.opm.id };
     this.gravar();
     return structuredClone(this.db.opm);
@@ -482,7 +497,7 @@ class DemoBackend implements Backend {
   async excluir(t: TableName, id: string) {
     const pf = this.perfilAtual();
     const soAdmin = t === "postos_graduacoes" || t === "setores" || t === "documentos_emitidos";
-    if (t === "eleicoes" ? !pode(pf, "comando") : soAdmin ? pf !== "admin" : !pode(pf, "excluir")) throw new Error("Seu perfil não permite excluir este registro.");
+    if (t === "eleicoes" ? !pode(pf, "comando") : soAdmin ? !pode(pf, "configurar") : !pode(pf, "excluir")) throw new Error("Seu perfil não permite excluir este registro.");
     if (t === "eleicoes") this.db.eleicao_votos = this.db.eleicao_votos.filter((v) => v.eleicao_id !== id);
     if (t === "tipos_afastamento" && this.db.afastamentos.some((a) => a.tipo_id === id)) {
       throw new Error("Registro em uso por outros dados; não pode ser excluído.");
@@ -650,11 +665,24 @@ class DemoBackend implements Backend {
     return u;
   }
   private exigirVaga(perfil: Perfil, semEmail?: string | null, semId?: string) {
+    const limite = LIMITE[perfil as PerfilEquipe];
+    if (limite) {
+      if (this.db.usuarios.filter((x) => x.perfil === perfil && x.id !== semId).length >= limite)
+        throw new Error(`Esta unidade já tem ${limite} ${NOME_PERFIL[perfil]}es (máximo).`);
+      return;
+    }
     if (!UNICOS.includes(perfil as PerfilEquipe)) return;
     const ocupado = this.db.usuarios.some((x) => x.perfil === perfil && x.id !== semId)
       || this.db.convites.some((x) => x.perfil === perfil && x.email !== semEmail);
     if (ocupado) throw new Error(`Esta unidade já tem um ${NOME_PERFIL[perfil]} (ou convite pendente). Remova o atual antes de designar outro.`);
   }
+  async unidades(): Promise<UnidadeArvore[]> {
+    const o = this.db.opm;
+    return [{ id: o.id, nome_oficial: o.nome_oficial, sigla: o.sigla, tipo: o.tipo ?? "unidade", parent_id: o.parent_id ?? null, cidade_uf: o.cidade_uf }];
+  }
+  async definirUnidadeAtiva() {}
+  async criarUnidade(): Promise<string> { throw new Error("A demonstração tem uma única unidade. Em produção, o Administrador cria as unidades do seu grande comando aqui."); }
+  async moverUnidade() { throw new Error("A demonstração tem uma única unidade."); }
   async listarUsuarios() {
     return structuredClone({ usuarios: this.db.usuarios, convites: this.db.convites });
   }
@@ -672,7 +700,7 @@ class DemoBackend implements Backend {
     const p = ["Alfa", "Bravo", "Delta", "Eco", "Lima", "Tango"];
     return `${p[Math.floor(Math.random() * p.length)]}@${1000 + Math.floor(Math.random() * 9000)}`;
   }
-  async criarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">) {
+  async criarUsuario(c: NovoUsuario) {
     this.exigirGerir(c.perfil);
     const email = c.email.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error("E-mail inválido.");
@@ -704,20 +732,12 @@ class DemoBackend implements Backend {
     this.db.convites = this.db.convites.filter((x) => x.id !== id);
     this.gravar();
   }
-  private garantirAdmin(semId: string, novo?: Partial<Usuario>) {
-    const alvo = this.db.usuarios.find((x) => x.id === semId)!;
-    const perdeAdmin = alvo.perfil === "admin" && alvo.ativo && (!novo || (novo.perfil && novo.perfil !== "admin") || novo.ativo === false);
-    if (perdeAdmin && !this.db.usuarios.some((x) => x.id !== semId && x.perfil === "admin" && x.ativo)) {
-      throw new Error("A unidade precisa de pelo menos um Administrador ativo");
-    }
-  }
   async alterarUsuario(id: string, patch: Partial<Pick<Usuario, "perfil" | "ativo" | "nome">>) {
     const alvo = this.db.usuarios.find((x) => x.id === id);
     if (!alvo) throw new Error("Usuário não encontrado.");
     const eu = this.exigirGerir(alvo.perfil);
     if (eu.id === id) throw new Error("Você não pode alterar o próprio acesso.");
     if (patch.perfil && patch.perfil !== alvo.perfil) { this.exigirGerir(patch.perfil); this.exigirVaga(patch.perfil, alvo.email, id); }
-    this.garantirAdmin(id, patch);
     Object.assign(alvo, patch);
     this.gravar();
   }
@@ -726,7 +746,6 @@ class DemoBackend implements Backend {
     if (!alvo) return;
     const eu = this.exigirGerir(alvo.perfil);
     if (eu.id === id) throw new Error("Você não pode remover o próprio acesso.");
-    this.garantirAdmin(id);
     this.db.usuarios = this.db.usuarios.filter((x) => x.id !== id);
     this.gravar();
   }
@@ -845,7 +864,7 @@ class DemoBackend implements Backend {
     this.gravar();
   }
   async importarDocumento(doc: Partial<DocumentoEmitido>) {
-    if (this.perfilAtual() !== "admin") throw new Error("Apenas o Administrador restaura backups");
+    if (!pode(this.perfilAtual(), "restaurar")) throw new Error("Apenas o Administrador restaura backups");
     const num = doc.numero_controle ?? "";
     if (!/^\d{1,6}\/\d{4}$/.test(num)) throw new Error(`Número de controle inválido: ${num}`);
     const ex = this.db.documentos_emitidos.find((x) => x.numero_controle === num);

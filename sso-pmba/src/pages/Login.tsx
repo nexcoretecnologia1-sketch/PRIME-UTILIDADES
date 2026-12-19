@@ -11,32 +11,13 @@ export default function Login() {
   const { sessao, recarregarSessao, toasts, toast, modo } = useApp();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
-  const [criando, setCriando] = useState(false);
   const [carregando, setCarregando] = useState(false);
-  const [nomeOpm, setNomeOpm] = useState("");
-  const [siglaOpm, setSiglaOpm] = useState("");
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     setCarregando(true);
     try {
-      if (criando) {
-        await backend.cadastrar(email, senha);
-        toast("Conta criada. Se o Supabase exigir confirmação, verifique seu e-mail.", "info");
-      } else await backend.entrar(email, senha);
-      await recarregarSessao();
-    } catch (err) {
-      toast((err as Error).message, "erro");
-    } finally {
-      setCarregando(false);
-    }
-  };
-
-  const criarOpm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCarregando(true);
-    try {
-      await backend.criarOpmInicial(nomeOpm, siglaOpm);
+      await backend.entrar(email, senha);
       await recarregarSessao();
     } catch (err) {
       toast((err as Error).message, "erro");
@@ -116,25 +97,19 @@ export default function Login() {
               <Botao variante="secundario" className="w-full" onClick={async () => { await backend.sair(); await recarregarSessao(); }}>Sair</Botao>
             </div>
           ) : semOpm ? (
-            <form onSubmit={criarOpm} className="space-y-4">
-              <h2 className="text-2xl font-bold text-storm-dark">Cadastrar sua unidade</h2>
-              <p className="text-sm text-storm">Primeiro acesso: informe a OPM. Você será o <strong>Administrador</strong> e poderá completar os dados em Configurações e convidar o Chefe do Setor e os Auxiliares.</p>
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Foi convidado por um Administrador? Então <strong>não crie outra unidade</strong>: confira se entrou com o mesmo e-mail do convite (e se ele foi confirmado) e peça para reenviar o convite, se preciso.</p>
-              <Campo rotulo="Nome oficial da unidade"><Entrada required value={nomeOpm} onChange={(e) => setNomeOpm(e.target.value)} placeholder="Ex.: 99ª Companhia Independente de Polícia Militar" /></Campo>
-              <Campo rotulo="Sigla"><Entrada value={siglaOpm} onChange={(e) => setSiglaOpm(e.target.value)} placeholder="Ex.: 99ª CIPM" /></Campo>
-              <Botao type="submit" className="w-full py-3" carregando={carregando}>Criar unidade</Botao>
-              <button type="button" className="w-full text-sm text-storm underline" onClick={async () => { await backend.sair(); await recarregarSessao(); }}>Sair</button>
-            </form>
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold text-storm-dark">Acesso não liberado</h2>
+              <p className="text-sm text-storm">Este e-mail ainda não está vinculado a nenhuma unidade. Os acessos são criados <strong>dentro do sistema</strong>
+                pelo Administrador do seu comando ou pelo Chefe da Seção da sua unidade, que entregam uma senha provisória.</p>
+              <Botao variante="secundario" className="w-full" onClick={async () => { await backend.sair(); await recarregarSessao(); }}>Sair</Botao>
+            </div>
           ) : (
             <form onSubmit={enviar} className="space-y-4">
-              <h2 className="text-2xl font-bold text-storm-dark">{criando ? "Criar acesso" : "Acesso ao sistema"}</h2>
-              {!criando && <p className="-mt-2 text-sm text-storm">Administrador, Chefe do Setor e Auxiliares da P1/RH.</p>}
+              <h2 className="text-2xl font-bold text-storm-dark">Acesso ao sistema</h2>
+              <p className="-mt-2 text-sm text-storm">Equipe da P1/RH e Comando. O acesso é criado dentro do sistema por quem gerencia a sua unidade.</p>
               <Campo rotulo="E-mail institucional"><Entrada type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
-              <Campo rotulo="Senha"><Entrada type="password" required minLength={8} autoComplete={criando ? "new-password" : "current-password"} value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
-              <Botao type="submit" className="w-full py-3" carregando={carregando} icone={<LogIn className="size-4" />}>{criando ? "Criar conta" : "Entrar"}</Botao>
-              <button type="button" className="w-full text-sm text-storm underline" onClick={() => setCriando(!criando)}>
-                {criando ? "Já tenho acesso" : "Recebeu convite ou é o primeiro acesso da unidade? Criar conta"}
-              </button>
+              <Campo rotulo="Senha"><Entrada type="password" required autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
+              <Botao type="submit" className="w-full py-3" carregando={carregando} icone={<LogIn className="size-4" />}>Entrar</Botao>
               <p className="pt-4 text-center text-xs text-caqui-claro">Policial militar? Use o link do Portal enviado pela P1 da sua unidade.</p>
             </form>
           )}

@@ -1,5 +1,5 @@
-/** admin = Administrador • chefe = Chefe do Setor • auxiliar = Auxiliar • pm = policial (portal) */
-export type Perfil = "admin" | "comandante" | "subcomandante" | "chefe" | "auxiliar" | "pm";
+/** desenvolvedor = acesso total, oculto • admin = Administrador • chefe = Chefe da Seção • auxiliar = Auxiliar • pm = policial (portal) */
+export type Perfil = "desenvolvedor" | "admin" | "comandante" | "subcomandante" | "chefe" | "auxiliar" | "pm";
 
 export interface Opm {
   id: string;
@@ -23,7 +23,7 @@ export interface Opm {
   chefe_p1_posto: string | null;
   cet_percentuais: number[];
   portal_token: string;
-  /** Unidade superior (comando) e tipo na árvore de unidades. O vínculo só muda com aprovação. */
+  /** Unidade superior (grande comando) e tipo na árvore de unidades. Só o Desenvolvedor move uma unidade. */
   parent_id?: string | null;
   tipo?: "comando" | "unidade" | "subunidade";
   portal_ativo: boolean;
@@ -301,7 +301,10 @@ export interface Sessao {
   userId: string;
   email: string;
   nome: string | null;
+  /** Unidade em que está trabalhando agora (Administrador pode trocar para uma subordinada) */
   opmId: string | null;
+  /** Unidade de lotação do usuário */
+  lotacaoId: string | null;
   perfil: Perfil | null;
   ativo: boolean;
   /** Senha provisória: obriga a criar senha própria antes de usar o sistema */
@@ -324,7 +327,7 @@ export interface Convite {
   opm_id?: string;
   email: string;
   nome: string | null;
-  perfil: Exclude<Perfil, "pm" | "admin">;
+  perfil: Exclude<Perfil, "pm" | "admin" | "desenvolvedor">;
   created_at?: string;
 }
 
@@ -381,3 +384,13 @@ export interface PortalAcesso {
 }
 
 export type ResultadoAssinatura = Carimbo | { erro: string };
+
+/** Nó da árvore de unidades (grande comando → unidades → subunidades) */
+export interface UnidadeArvore {
+  id: string;
+  nome_oficial: string;
+  sigla: string | null;
+  tipo: "comando" | "unidade" | "subunidade";
+  parent_id: string | null;
+  cidade_uf: string | null;
+}

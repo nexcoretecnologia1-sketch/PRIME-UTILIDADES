@@ -1,11 +1,13 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { UnidadeArvore } from "@/lib/types";
+import { emArvore, rotuloUnidade } from "@/lib/unidades";
 import { AlterarSenha } from "./DefinirSenha";
 import { InstalarApp } from "./InstalarApp";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   GraduationCap, Sheet, KeyRound, Link2, PieChart,
   Bell, CalendarDays, ClipboardSignature, FileBadge2, FileUp, LayoutDashboard, LogOut, Map, Menu, PackageCheck,
-  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal,
+  Settings, Stethoscope, Users, X, BarChart3, ShieldAlert, UserCog, Tv, Sun, Moon, Archive, Award, Medal, Network, Undo2,
 } from "lucide-react";
 import { NOME_PERFIL, type Acao } from "@/lib/permissoes";
 import { useApp } from "@/context/AppData";
@@ -36,6 +38,7 @@ const MENU: { to: string; rotulo: string; icone: typeof Users; grupo?: string; a
   { to: "/elogios", rotulo: "Elogios", icone: Medal },
   { to: "/configuracoes", rotulo: "Configurações da OPM", icone: Settings, grupo: "Sistema", acao: "configurar" },
   { to: "/usuarios", rotulo: "Usuários e Acessos", icone: UserCog, acao: "usuarios" },
+  { to: "/unidades", rotulo: "Unidades", icone: Network, acao: "unidades" },
 ];
 
 export interface Alerta { texto: string; detalhe?: string; to: string; nivel: "alto" | "medio" }
@@ -148,7 +151,7 @@ export function Layout() {
       <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-caqui-100 bg-white/90 px-4 backdrop-blur">
         <button className="lg:hidden" onClick={() => setMenu(true)} aria-label="Abrir menu"><Menu className="text-storm-dark" /></button>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>
+          {pode("unidades") ? <SeletorUnidade /> : <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>}
           <p className="truncate text-[11px] text-caqui-claro">{opm?.sistema_nome || SISTEMA_NOME_PADRAO}{opm?.cpr ? ` • ${opm.cpr}` : ""}</p>
         </div>
         {modo === "demo" && (
@@ -201,6 +204,38 @@ export function Layout() {
       </main>
       <Toasts itens={toasts} />
       <AlterarSenha aberto={senha} aoFechar={() => setSenha(false)} />
+    </div>
+  );
+}
+
+/** Administrador/Desenvolvedor: escolhe em qual unidade do seu alcance está trabalhando */
+function SeletorUnidade() {
+  const { opm, sessao, toast } = useApp();
+  const [lista, setLista] = useState<UnidadeArvore[]>([]);
+  useEffect(() => { backend.unidades().then(setLista).catch(() => setLista([])); }, []);
+  const fora = !!sessao?.lotacaoId && sessao.opmId !== sessao.lotacaoId;
+  const trocar = async (id: string) => {
+    try {
+      await backend.definirUnidadeAtiva(id === sessao?.lotacaoId ? null : id);
+      location.assign("/");
+    } catch (e) { toast((e as Error).message, "erro"); }
+  };
+  if (lista.length < 2) return <p className="truncate text-sm font-semibold text-storm-dark">{opm?.nome_oficial}</p>;
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <select aria-label="Unidade em que você está trabalhando" value={opm?.id ?? ""} onChange={(e) => trocar(e.target.value)}
+        className={cx("min-w-0 max-w-full truncate rounded-lg border bg-white py-1 pl-2 pr-7 text-sm font-semibold text-storm-dark",
+          fora ? "border-amber-400 bg-amber-50" : "border-caqui-200")}>
+        {emArvore(lista).map((u) => (
+          <option key={u.id} value={u.id}>{"\u00a0\u00a0".repeat(u.nivel)}{rotuloUnidade(u)}{u.id === sessao?.lotacaoId ? " (lotação)" : ""}</option>
+        ))}
+      </select>
+      {fora && (
+        <button onClick={() => trocar(sessao!.lotacaoId!)} title="Voltar a trabalhar na sua unidade de lotação"
+          className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50 sm:flex">
+          <Undo2 className="size-3.5" /> Voltar à lotação
+        </button>
+      )}
     </div>
   );
 }

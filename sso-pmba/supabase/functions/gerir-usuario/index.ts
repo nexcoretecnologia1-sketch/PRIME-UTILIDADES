@@ -7,7 +7,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const PERFIS = ["comandante", "subcomandante", "chefe", "auxiliar"];
+const PERFIS = ["admin", "comandante", "subcomandante", "chefe", "auxiliar"];
 const PALAVRAS = ["Alfa", "Bravo", "Delta", "Eco", "Hotel", "Lima", "Mike", "Oscar", "Papa", "Romeu", "Sierra", "Tango",
   "Victor", "Zulu", "Fox", "Golf", "India", "Kilo", "Nova", "Quebec"];
 

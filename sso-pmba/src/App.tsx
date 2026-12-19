@@ -27,6 +27,7 @@ const Elogios = lazy(() => import("./pages/Elogios"));
 const Arquivos = lazy(() => import("./pages/Arquivos"));
 const Cursos = lazy(() => import("./pages/Cursos"));
 const MapaEfetivo = lazy(() => import("./pages/MapaEfetivo"));
+const Unidades = lazy(() => import("./pages/Unidades"));
 
 export default function App() {
   const { sessao, opm, carregando } = useApp();
@@ -84,6 +85,7 @@ function AreaRestrita() {
         <Route path="estatisticas" element={<Estatisticas />} />
         <Route path="configuracoes" element={pode("configurar") ? <Configuracoes /> : <Navigate to="/" replace />} />
         <Route path="usuarios" element={pode("usuarios") ? <Usuarios /> : <Navigate to="/" replace />} />
+        <Route path="unidades" element={pode("unidades") ? <Unidades /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
