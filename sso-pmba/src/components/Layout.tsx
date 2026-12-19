@@ -1,4 +1,5 @@
 import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import type { UnidadeArvore } from "@/lib/types";
 import { emArvore, rotuloUnidade } from "@/lib/unidades";
 const Unidades = lazy(() => import("@/pages/Unidades"));
@@ -80,6 +81,7 @@ export function useAlertas(): Alerta[] {
 }
 
 export function Layout() {
+  const iconeSis = useIconeSistema();
   const { opm, sessao, toasts, modo, recarregarSessao, pode } = useApp();
   const menu_ = MENU.filter((m) => !m.acao || pode(m.acao));
   // o título do grupo fica no primeiro item visível do grupo
@@ -96,7 +98,7 @@ export function Layout() {
     <div className="flex items-center gap-3 px-4 py-5">
       {opm?.logo_url
         ? <img src={opm.logo_url} alt="Logo da unidade" className="size-11 rounded-lg bg-white/10 object-contain p-0.5" />
-        : <img src="/escudo.svg" alt="" className="size-11" />}
+        : <img src={iconeSis} alt="" className="size-11" />}
       <div className="min-w-0">
         <p className="text-lg font-extrabold leading-none tracking-wide text-white">{opm?.sistema_sigla || SISTEMA_SIGLA_PADRAO}</p>
         <p className="truncate text-[11px] font-medium text-caqui-200">{opm?.sigla ?? opm?.nome_oficial}</p>
@@ -250,11 +252,12 @@ function SeletorUnidade() {
 
 /** Desenvolvedor sem unidade escolhida: vê todas as unidades e escolhe onde trabalhar */
 export function InicioDesenvolvedor() {
+  const iconeSis = useIconeSistema();
   const { sessao, recarregarSessao, toasts } = useApp();
   return (
     <div className="min-h-dvh bg-fundo">
       <header className="flex h-14 items-center gap-3 bg-storm-dark px-4 text-white">
-        <img src="/escudo.svg" alt="" className="size-8" />
+        <img src={iconeSis} alt="" className="size-8" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold">{SISTEMA_SIGLA_PADRAO} • Painel do Desenvolvedor</p>
           <p className="truncate text-[11px] text-caqui-200">{sessao?.email} • escolha uma unidade em “Trabalhar nesta” ou crie um grande comando</p>

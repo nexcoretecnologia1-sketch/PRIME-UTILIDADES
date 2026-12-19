@@ -4,6 +4,7 @@ import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
 import type { UnidadeArvore } from "@/lib/types";
 import { NOME_TIPO, emArvore, rotuloUnidade } from "@/lib/unidades";
+import { IconeSistemaCard } from "@/components/IconeSistemaCard";
 import { Botao, Cabecalho, Campo, Cartao, Entrada, Modal, Selecao, Selo, Vazio } from "@/components/ui";
 
 type Tipo = UnidadeArvore["tipo"];
@@ -114,6 +115,7 @@ export default function Unidades() {
           </p>
         </Cartao>
 
+        <div className="space-y-5">
         <Cartao titulo="Criar unidade" sub="Já nasce vinculada à unidade superior escolhida">
           <form onSubmit={criar} className="space-y-3">
             <Campo rotulo="Nome oficial"><Entrada required value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} placeholder="Ex.: Companhia Independente de Policiamento Rodoviário" /></Campo>
@@ -139,6 +141,8 @@ export default function Unidades() {
             {modo === "demo" && <p className="text-xs text-amber-800">A demonstração tem uma única unidade.</p>}
           </form>
         </Cartao>
+        {dev && <IconeSistemaCard />}
+        </div>
       </div>
 
       <Modal aberto={!!mover} aoFechar={() => setMover(null)} titulo={`Mover ${mover ? rotuloUnidade(mover.u) : ""}`} largura="max-w-md"

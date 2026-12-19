@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import { InstalarApp } from "@/components/InstalarApp";
 import { Building2, LogIn, Shield, ShieldCheck, ShieldHalf, Smartphone, UserCog, UserRound, UsersRound } from "lucide-react";
 import { PERFIS } from "@/lib/permissoes";
@@ -8,6 +9,7 @@ import { Botao, Campo, Entrada, Toasts } from "@/components/ui";
 import { SISTEMA_NOME_PADRAO, SISTEMA_SIGLA_PADRAO } from "../lib/marca";
 
 export default function Login() {
+  const iconeSis = useIconeSistema();
   const { sessao, recarregarSessao, toasts, toast, modo } = useApp();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -41,7 +43,7 @@ export default function Login() {
         <div className="absolute -right-24 -top-24 size-96 rounded-full bg-storm/40" />
         <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-caqui/20" />
         <div className="relative flex items-center gap-3">
-          <img src="/escudo.svg" alt="" className="size-12" />
+          <img src={iconeSis} alt="" className="size-12" />
           <div><p className="text-2xl font-extrabold tracking-wider">{SISTEMA_SIGLA_PADRAO}</p><p className="text-sm text-caqui-200">{SISTEMA_NOME_PADRAO} • P1 / RH</p></div>
         </div>
         <div className="relative max-w-md space-y-5">
@@ -61,7 +63,7 @@ export default function Login() {
       <div className="flex items-center justify-center bg-fundo p-6">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <img src="/escudo.svg" alt="" className="size-11" />
+            <img src={iconeSis} alt="" className="size-11" />
             <div className="flex-1"><p className="text-2xl font-extrabold leading-none text-storm-dark">{SISTEMA_SIGLA_PADRAO}</p><p className="text-xs text-storm">{SISTEMA_NOME_PADRAO}</p></div>
             <InstalarApp rotulo="Instalar" />
           </div>

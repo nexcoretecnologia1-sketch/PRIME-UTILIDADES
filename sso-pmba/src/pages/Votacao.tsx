@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import { useParams } from "react-router-dom";
 import { Award, BadgeCheck, CheckCircle2, Loader2, Lock, ShieldAlert, Trophy } from "lucide-react";
 import { backend } from "@/lib/backend";
@@ -8,6 +9,7 @@ import { cpfValido, fmtDataHora, MESES, mascaraCPF, mascaraMatricula, soDigitos 
 
 /** Página pública da eleição do PM Padrão: o policial do Pecúlio vota com matrícula e CPF. */
 export default function Votacao() {
+  const iconeSis = useIconeSistema();
   const { token = "" } = useParams();
   const [info, setInfo] = useState<EleicaoPublica | null | undefined>(undefined);
   const [fotos, setFotos] = useState<Record<string, string>>({});
@@ -50,7 +52,7 @@ export default function Votacao() {
     <div className="min-h-dvh bg-fundo pb-10">
       <header className="bg-storm-dark px-4 pb-14 pt-5 text-white">
         <div className="mx-auto flex max-w-xl items-center gap-3">
-          {info.opm.logo_url ? <img src={info.opm.logo_url} alt="" className="size-12 rounded-lg bg-white/10 object-contain p-0.5" /> : <img src="/escudo.svg" alt="" className="size-12" />}
+          {info.opm.logo_url ? <img src={info.opm.logo_url} alt="" className="size-12 rounded-lg bg-white/10 object-contain p-0.5" /> : <img src={iconeSis} alt="" className="size-12" />}
           <div className="min-w-0 flex-1">
             <p className="text-lg font-extrabold leading-tight">{info.opm.sistema_sigla} • Eleição do PM Padrão</p>
             <p className="truncate text-xs text-caqui-200">{info.opm.sigla ?? info.opm.nome_oficial}{info.opm.cpr ? ` • ${info.opm.cpr}` : ""}</p>

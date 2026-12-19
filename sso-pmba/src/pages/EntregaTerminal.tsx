@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, BadgeCheck, PackageOpen, Search, X } from "lucide-react";
 import { useApp } from "@/context/AppData";
@@ -12,6 +13,7 @@ import { ordenarPor } from "@/lib/hierarquia";
 
 /** Terminal de assinatura presencial (computador / tablet / celular do setor). */
 export default function EntregaTerminal() {
+  const iconeSis = useIconeSistema();
   const { id } = useParams();
   const nav = useNavigate();
   const { entregas_lotes, entregas_itens, polMap, mp, postos_graduacoes, fotoUrl, recarregar, opm } = useApp();
@@ -50,7 +52,7 @@ export default function EntregaTerminal() {
     <TelaCheia>
       <header className="flex items-center gap-3 bg-storm-dark px-4 py-3 text-white">
         <button onClick={() => nav(`/entregas/${lote.id}`)} className="rounded-lg p-1.5 hover:bg-storm" aria-label="Voltar"><ArrowLeft /></button>
-        {opm?.logo_url ? <img src={opm.logo_url} alt="" className="size-9 object-contain" /> : <img src="/escudo.svg" alt="" className="size-9" />}
+        {opm?.logo_url ? <img src={opm.logo_url} alt="" className="size-9 object-contain" /> : <img src={iconeSis} alt="" className="size-9" />}
         <div className="min-w-0 flex-1"><p className="truncate font-bold">{lote.titulo}</p><p className="truncate text-xs text-caqui-200">{lote.item_descricao}</p></div>
         <p className="text-sm font-semibold text-caqui-100">{total - entregas_itens.filter((i) => i.lote_id === id && !i.assinado_em).length}/{total}</p>
       </header>

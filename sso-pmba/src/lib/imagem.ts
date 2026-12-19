@@ -122,3 +122,39 @@ export async function fotoParaPainel(src: string | null | undefined): Promise<st
     return null;
   }
 }
+
+export interface IconesSistema { i192: Blob; i512: Blob; maskable: Blob; apple: Blob }
+
+/** Gera, a partir de uma imagem (PNG, JPG, WEBP ou SVG), os tamanhos de ícone exigidos por navegador, Android e iPhone. */
+export async function gerarIconesSistema(file: File): Promise<IconesSistema> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, falha) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => falha(new Error("Não foi possível ler a imagem. Use PNG, JPG, WEBP ou SVG."));
+      i.src = url;
+    });
+    const w = img.naturalWidth || 512, h = img.naturalHeight || 512;
+    const desenhar = (lado: number, ocupacao: number, fundo: string | null) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = lado;
+      const ctx = c.getContext("2d")!;
+      if (fundo) { ctx.fillStyle = fundo; ctx.fillRect(0, 0, lado, lado); }
+      const escala = (lado * ocupacao) / Math.max(w, h);
+      const dw = w * escala, dh = h * escala;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, (lado - dw) / 2, (lado - dh) / 2, dw, dh);
+      return new Promise<Blob>((ok, falha) => c.toBlob((b) => (b ? ok(b) : falha(new Error("Falha ao gerar o ícone."))), "image/png"));
+    };
+    const [i192, i512, maskable, apple] = await Promise.all([
+      desenhar(192, 0.96, null),
+      desenhar(512, 0.96, null),
+      desenhar(512, 0.7, "#F7F6F4"),   // área segura do Android (ícone recortado em círculo/forma)
+      desenhar(180, 0.86, "#F7F6F4"),  // iPhone não aceita transparência
+    ]);
+    return { i192, i512, maskable, apple };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

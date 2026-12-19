@@ -394,3 +394,12 @@ export interface UnidadeArvore {
   parent_id: string | null;
   cidade_uf: string | null;
 }
+
+/** Configuração geral do sistema (uma só linha), definida pelo Desenvolvedor */
+export interface SistemaConfig {
+  icone_192: string | null;
+  icone_512: string | null;
+  icone_maskable: string | null;
+  icone_apple: string | null;
+  atualizado_em?: string;
+}

@@ -3,6 +3,7 @@
 // Parâmetros opcionais na URL:  ?painel=painel,efetivo,setores,aniversariantes,ferias   ?tempo=15 (segundos por painel)
 //                               ?tema=claro (padrão: escuro)
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Activity, Cake, CalendarDays, CalendarClock, LayoutDashboard, MonitorOff, ShieldCheck, Users, WifiOff } from "lucide-react";
 import { backend } from "@/lib/backend";
@@ -172,7 +173,8 @@ function Aviso({ icone, titulo, texto }: { icone: ReactNode; titulo: string; tex
 }
 
 function Topo({ d, agora, titulo, icone }: { d: TvPainel; agora: Date; titulo: string; icone: ReactNode }) {
-  const marca = d.opm.logo_url || d.opm.brasao_url || "/escudo.svg";
+  const iconeSis = useIconeSistema();
+  const marca = d.opm.logo_url || d.opm.brasao_url || iconeSis;
   return (
     <header style={{ position: "absolute", left: 64, right: 64, top: 40, height: 130, display: "flex", alignItems: "center", gap: 32,
       borderBottom: `2px solid ${T.borda}` }}>

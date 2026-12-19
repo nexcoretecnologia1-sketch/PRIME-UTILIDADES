@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useIconeSistema } from "@/lib/iconeSistema";
 import { Eye, EyeOff, KeyRound, LogOut } from "lucide-react";
 import { useApp } from "@/context/AppData";
 import { backend } from "@/lib/backend";
@@ -49,12 +50,13 @@ function Formulario({ aoConcluir, provisoria }: { aoConcluir: () => void; provis
 
 /** Tela obrigatória do primeiro acesso (senha provisória criada pelo gestor) */
 export function PrimeiroAcesso() {
+  const iconeSis = useIconeSistema();
   const { sessao, opm, recarregarSessao } = useApp();
   return (
     <div className="grid min-h-dvh place-items-center bg-fundo p-6">
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-lg">
         <div className="mb-4 flex items-center gap-3">
-          <img src="/escudo.svg" alt="" className="size-11" />
+          <img src={iconeSis} alt="" className="size-11" />
           <div><p className="text-lg font-extrabold text-storm-dark">Crie sua senha</p><p className="text-xs text-storm">{opm?.sistema_sigla} • {opm?.sigla ?? opm?.nome_oficial}</p></div>
         </div>
         <p className="mb-4 text-sm text-storm">Olá{sessao?.nome ? `, ${sessao.nome}` : ""}! Você entrou com uma <strong>senha provisória</strong>. Defina agora a sua senha pessoal para continuar.</p>

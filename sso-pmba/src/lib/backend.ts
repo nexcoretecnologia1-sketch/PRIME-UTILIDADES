@@ -2,12 +2,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Apuracao, Carimbo, Convite, DocumentoEmitido, Eleicao, EleicaoPublica, EntregaItem, Opm, Perfil, Policial, PortalAcesso, PortalInfo,
-  ResultadoAssinatura, ResultadoEncerramento, Sessao, TableName, Tabelas, TvPainel, UnidadeArvore, Usuario,
+  ResultadoAssinatura, ResultadoEncerramento, Sessao, SistemaConfig, TableName, Tabelas, TvPainel, UnidadeArvore, Usuario,
 } from "./types";
 import { idbGravar, idbLer } from "./idb";
 import { criarDemo, usuariosDemo, type DemoDB } from "./demoSeed";
 import { addDias, hojeISO, soDigitos, uid } from "./format";
-import { lerArquivo } from "./imagem";
+import { lerArquivo, type IconesSistema } from "./imagem";
 import { feriasFim, statusEfetivo, statusFerias } from "./status";
 import { LIMITE, NOME_PERFIL, UNICOS, pode, podeGerir, type PerfilEquipe } from "./permissoes";
 
@@ -51,6 +51,9 @@ export interface Backend {
   moverUnidade(id: string, superiorId: string | null, tipo: UnidadeArvore["tipo"]): Promise<void>;
   /** Somente Desenvolvedor e somente unidade vazia */
   removerUnidade(id: string): Promise<void>;
+  // Ícone do sistema (público para leitura; só o Desenvolvedor altera; null = volta ao escudo padrão)
+  sistemaConfig(): Promise<SistemaConfig | null>;
+  definirIconeSistema(icones: IconesSistema | null): Promise<void>;
   convidarUsuario(c: Pick<Convite, "email" | "nome" | "perfil">): Promise<void>;
   removerConvite(id: string): Promise<void>;
   /** Cria o usuário já confirmado, com senha provisória (trocada no 1º acesso) */
@@ -271,6 +274,25 @@ class SupabaseBackend implements Backend {
   }
   async removerUnidade(id: string) {
     const { error } = await this.sb.rpc("remover_unidade", { p_id: id });
+    if (error) throw traduzErro(error);
+  }
+  async sistemaConfig() {
+    const { data, error } = await this.sb.from("sistema_config").select("icone_192, icone_512, icone_maskable, icone_apple, atualizado_em").maybeSingle();
+    if (error) throw traduzErro(error);
+    return (data as SistemaConfig) ?? null;
+  }
+  async definirIconeSistema(icones: IconesSistema | null) {
+    let urls: (string | null)[] = [null, null, null, null];
+    if (icones) {
+      const ts = Date.now();
+      urls = await Promise.all(([["192", icones.i192], ["512", icones.i512], ["maskable", icones.maskable], ["apple", icones.apple]] as const).map(async ([nome, b]) => {
+        const caminho = `sistema/icone-${ts}-${nome}.png`;
+        const { error } = await this.sb.storage.from("institucional").upload(caminho, b, { upsert: true, contentType: "image/png" });
+        if (error) throw new Error(`Falha ao enviar o ícone: ${error.message}`);
+        return this.sb.storage.from("institucional").getPublicUrl(caminho).data.publicUrl;
+      }));
+    }
+    const { error } = await this.sb.rpc("definir_icone_sistema", { p_192: urls[0], p_512: urls[1], p_maskable: urls[2], p_apple: urls[3] });
     if (error) throw traduzErro(error);
   }
   async listarUsuarios() {
@@ -690,6 +712,8 @@ class DemoBackend implements Backend {
   async criarUnidade(): Promise<string> { throw new Error("A demonstração tem uma única unidade. Em produção, o Administrador cria as unidades do seu grande comando aqui."); }
   async moverUnidade() { throw new Error("A demonstração tem uma única unidade."); }
   async removerUnidade() { throw new Error("A demonstração tem uma única unidade."); }
+  async sistemaConfig() { return null; }
+  async definirIconeSistema() { throw new Error("Na demonstração o ícone do sistema não pode ser alterado."); }
   async listarUsuarios() {
     return structuredClone({ usuarios: this.db.usuarios, convites: this.db.convites });
   }

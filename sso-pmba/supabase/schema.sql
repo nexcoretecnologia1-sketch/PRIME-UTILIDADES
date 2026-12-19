@@ -2029,3 +2029,41 @@ do $$ declare f text; begin
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+
+-- =====================================================================
+-- Ícone do sistema (login, aba do navegador e app instalado): definido pelo Desenvolvedor
+-- =====================================================================
+create table if not exists public.sistema_config (
+  id smallint primary key default 1 check (id = 1),
+  icone_192 text, icone_512 text, icone_maskable text, icone_apple text,
+  atualizado_em timestamptz not null default now()
+);
+insert into public.sistema_config (id) values (1) on conflict do nothing;
+alter table public.sistema_config enable row level security;
+drop policy if exists sistema_config_ler on public.sistema_config;
+create policy sistema_config_ler on public.sistema_config for select to anon, authenticated using (true);
+grant select on public.sistema_config to anon, authenticated;
+
+create or replace function public.definir_icone_sistema(p_192 text, p_512 text, p_maskable text, p_apple text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_base text := '/storage/v1/object/public/institucional/sistema/';
+begin
+  if not public.is_dev() then raise exception 'Somente o Desenvolvedor altera o ícone do sistema.'; end if;
+  if (p_192 is null) <> (p_512 is null) or (p_192 is null) <> (p_maskable is null) or (p_192 is null) <> (p_apple is null) then
+    raise exception 'Envie todos os tamanhos do ícone.';
+  end if;
+  if p_192 is not null and not (position(v_base in p_192) > 0 and position(v_base in p_512) > 0
+       and position(v_base in p_maskable) > 0 and position(v_base in p_apple) > 0) then
+    raise exception 'Endereço de ícone inválido.';
+  end if;
+  update public.sistema_config set icone_192 = p_192, icone_512 = p_512, icone_maskable = p_maskable, icone_apple = p_apple,
+    atualizado_em = now() where id = 1;
+end $$;
+revoke all on function public.definir_icone_sistema(text, text, text, text) from public, anon;
+grant execute on function public.definir_icone_sistema(text, text, text, text) to authenticated;
+
+drop policy if exists inst_sistema_dev on storage.objects;
+create policy inst_sistema_dev on storage.objects for all to authenticated
+  using (bucket_id = 'institucional' and (storage.foldername(name))[1] = 'sistema' and public.is_dev())
+  with check (bucket_id = 'institucional' and (storage.foldername(name))[1] = 'sistema' and public.is_dev()
+    and lower(storage.extension(name)) = 'png');

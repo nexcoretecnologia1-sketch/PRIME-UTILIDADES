@@ -1,8 +1,43 @@
 {
   "redirects": [
-    { "source": "/(.*)", "has": [{ "type": "host", "value": "gpe-sso.vercel.app" }], "destination": "https://gespef.com.br/$1", "permanent": true },
-    { "source": "/(.*)", "has": [{ "type": "host", "value": "gpe-pmba.vercel.app" }], "destination": "https://gespef.com.br/$1", "permanent": true },
-    { "source": "/(.*)", "has": [{ "type": "host", "value": "sso-pmba.vercel.app" }], "destination": "https://gespef.com.br/$1", "permanent": true }
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "gpe-sso.vercel.app"
+        }
+      ],
+      "destination": "https://gespef.com.br/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "gpe-pmba.vercel.app"
+        }
+      ],
+      "destination": "https://gespef.com.br/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "sso-pmba.vercel.app"
+        }
+      ],
+      "destination": "https://gespef.com.br/$1",
+      "permanent": true
+    }
   ],
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }
