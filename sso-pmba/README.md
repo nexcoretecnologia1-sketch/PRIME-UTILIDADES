@@ -23,7 +23,7 @@ npm run dev
 
 Sem as variáveis do Supabase, o sistema abre em **modo demonstração**, com uma unidade e um efetivo **fictícios** salvos só no navegador.
 O PIN de todos os policiais é `1234`, o portal do PM fica em `/portal/demo` e o Modo TV em `/tv/demo-tv`.
-Na tela de entrada escolha **Administrador**, **Chefe do Setor** ou **Auxiliar** para ver as permissões de cada perfil.
+Na tela de entrada escolha o perfil (Administrador, Comandante, Subcomandante, Chefe da Seção ou Auxiliar) para ver as permissões de cada um; a unidade fictícia "99ª CIPM" é um grande comando com o subordinado "1º PEL DEMO".
 
 ## Produção com Supabase
 
@@ -34,24 +34,31 @@ Resumo (passo a passo completo em [docs/NOVA_UNIDADE.md](docs/NOVA_UNIDADE.md)):
 3. Publique a função [`supabase/functions/gerir-usuario`](supabase/functions/gerir-usuario/index.ts) (*Edge Functions*, com verificação de JWT).
    Ela cria usuários já confirmados com senha provisória e usa a chave de serviço **só no servidor**.
 4. *Authentication → URL Configuration*: **Site URL** = endereço oficial; em *Redirect URLs* inclua `https://SEU-DOMINIO/**`.
-   Mantenha **Confirm email** ligado (só vale para quem cria conta sozinho; usuários criados pela equipe já entram confirmados).
+   Desligue **Allow new users to sign up**: as contas são criadas pelo próprio sistema, já confirmadas.
 5. Vercel: *Root Directory* = `sso-pmba`, framework Vite, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (chave pública) e
    `VITE_URL_PUBLICA` (ex.: `https://gespef.com.br`). Ajuste os redirecionamentos de `vercel.json` para os endereços desta instalação.
-6. No primeiro acesso, crie a conta e a unidade: quem cria a OPM vira **Administrador** e o sistema semeia postos, setores, tipos de
-   afastamento e modelos. Depois, em **Usuários e Acessos → Criar usuário**, cadastre Comandante, Subcomandante, Chefe e Auxiliares.
+6. Crie o primeiro **Desenvolvedor** no painel do Supabase e no SQL Editor (passo 6 do caminho B em
+   [docs/NOVA_UNIDADE.md](docs/NOVA_UNIDADE.md)). Ele cria o grande comando e o Administrador; o Administrador cria as unidades e os
+   usuários. Cada unidade nova recebe postos, setores, tipos de afastamento e modelos automaticamente.
 
 ## Perfis de acesso
 
+Não há autocadastro: só "Entrar" na tela inicial. Só um **grande comando** pode ser superior; as demais são unidades/subunidades.
+
 | Perfil | Pode |
 |---|---|
-| **Administrador** (único) | Tudo, inclusive Configurações da OPM e criar/remover qualquer usuário. |
-| **Comandante** (único) | Opera e exclui; conduz a Eleição do PM Padrão; cria Chefe do Setor e Auxiliares. |
-| **Subcomandante** (único) | Opera e exclui; conduz a eleição; cria Auxiliares. |
-| **Chefe do Setor** (único) | Gere e opera o RH, inclusive exclusões; cria Auxiliares. |
+| **Desenvolvedor** (até 2, oculto, sem lotação) | Tudo; único que cria/remove grande comando, move/remove unidades e troca o ícone do sistema. Cria Administradores. |
+| **Administrador** (até 2 por unidade) | Seu grande comando e as subordinadas: cria unidades/subunidades e usuários; opera em qualquer uma delas. |
+| **Comandante** (único) | Opera e exclui; conduz a Eleição do PM Padrão. Não cria usuários. |
+| **Subcomandante** (único) | Opera e exclui; conduz a eleição. Não cria usuários. |
+| **Chefe da Seção** (único) | Gere e opera o RH, inclusive exclusões; cria Auxiliares. |
 | **Auxiliar** | Opera o dia a dia: cadastra, altera, confere, lança e emite. **Não exclui** registros nem altera configurações. |
 
+O grande comando tem um seletor no topo: *própria* (opera), *todo o orgânico* ou cada subordinada (só consulta) no Painel, Pecúlio,
+Férias, Afastamentos, Mapa de Efetivo, Estatísticas e Relatórios.
+
 As regras valem no banco (RLS, `is_gestor()`, `pode_excluir()`, `is_admin()`), não só na tela. Desativar um usuário bloqueia o acesso na hora;
-a unidade sempre mantém ao menos um Administrador ativo. A matriz do front-end fica em `src/lib/permissoes.ts`.
+o sistema sempre mantém ao menos um Desenvolvedor ativo. A matriz do front-end fica em `src/lib/permissoes.ts`.
 
 ## Modo TV (TV corporativa)
 
